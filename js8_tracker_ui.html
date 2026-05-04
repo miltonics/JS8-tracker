@@ -2210,7 +2210,7 @@ function renderMap() {
 
     // Build label icon
     const showLabel = isSelected || isEventSel || map.getZoom() >= 6;
-    const labelHtml = showLabel ? `<div style="font-family:'Share Tech Mono',monospace;font-size:var(--fs-sm);color:${color};white-space:nowrap;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none;margin-left:8px;margin-top:-5px;">${s.callsign}</div>` : '';
+    const labelHtml = showLabel ? `<div style="font-family:'Share Tech Mono',monospace;font-size:var(--fs-sm);color:${color};white-space:nowrap;pointer-events:none;margin-left:8px;margin-top:-5px;background:rgba(10,12,15,0.65);padding:0 2px;border-radius:2px;">${s.callsign}</div>` : '';
     const labelIcon = L.divIcon({ className: '', html: labelHtml, iconSize: [120, 14], iconAnchor: [0, 7] });
 
     // Use cached markers to avoid flicker during replay
@@ -2468,7 +2468,7 @@ function renderMyStation(call, grid) {
     .addTo(markerLayer);
   const label = L.divIcon({
     className: '',
-    html: `<div style="font-family:'Share Tech Mono',monospace;font-size:var(--fs-sm);color:#20c8d0;white-space:nowrap;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none;margin-left:9px;margin-top:-5px;">${call} ★</div>`,
+    html: `<div style="font-family:'Share Tech Mono',monospace;font-size:var(--fs-sm);color:#20c8d0;white-space:nowrap;pointer-events:none;margin-left:9px;margin-top:-5px;background:rgba(10,12,15,0.65);padding:0 2px;border-radius:2px;">${call} ★</div>`,
     iconSize: [120, 14], iconAnchor: [0, 7],
   });
   L.marker(ll, { icon: label, interactive: false }).addTo(markerLayer);
