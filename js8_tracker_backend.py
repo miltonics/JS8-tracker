@@ -49,7 +49,7 @@ FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
 DB_PATH = "js8_tracker_phase2.db"
-BUILD_TAG = "js8-tracker-0.4.6"
+BUILD_TAG = "js8-tracker-0.4.7"
 
 # Database pruning — old rows are deleted automatically in the background
 DB_PRUNE_EVENTS_DAYS      = 7   # keep events for this many days
@@ -99,6 +99,9 @@ HAMQTH_FAIL_TTL  = 3600            # suppress re-lookup of unknown calls for 1 h
 
 # Offline FCC database (optional) — built by running setup_fcc_db.py
 FCC_DB_PATH = Path(__file__).parent / "fcc_offline.db"
+
+# Offline Canadian database (optional) — built by running setup_canada_db.py
+CA_DB_PATH = Path(__file__).parent / "ca_offline.db"
 
 # ── USER CONFIG ───────────────────────────────────────────
 # Set your callsign here. This is the only line most users need to change.
@@ -279,6 +282,7 @@ class StatusResponse(BaseModel):
     js8call_api_connected: bool
     js8call_api_packets: int
     fcc_db_available: bool
+    ca_db_available: bool = False
     current_band: Optional[str]
     current_dial_freq_hz: Optional[int]
 
@@ -383,6 +387,7 @@ STATUS: dict = {
     "last_prune_deleted": 0,
     "js8call_api_connected": False,
     "fcc_db_available": False,
+    "ca_db_available": False,
     "js8call_api_packets": 0,
     "current_band": None,
     "current_dial_freq_hz": None,
@@ -537,6 +542,27 @@ def fcc_lookup_grid(callsign: str) -> Optional[str]:
         return None
 
 
+def ca_lookup_grid(callsign: str) -> Optional[str]:
+    """
+    Offline Canadian database lookup. Returns a 4-char grid or None.
+    Only available if setup_canada_db.py has been run.
+    """
+    if not CA_DB_PATH.exists():
+        return None
+    base = callsign.upper().split("/")[0].strip()
+    try:
+        con = sqlite3.connect(str(CA_DB_PATH))
+        try:
+            row = con.execute(
+                "SELECT grid FROM callsigns WHERE callsign = ?", (base,)
+            ).fetchone()
+            return row[0] if row and row[0] else None
+        finally:
+            con.close()
+    except Exception:
+        return None
+
+
 # ============================================================
 # Grid cache  (thread-safe, TTL-based)
 # ============================================================
@@ -653,6 +679,15 @@ def _lookup_worker() -> None:
                         print(f"[js8-tracker] lookup {callsign} -> {grid} (FCC offline)", flush=True)
                 except Exception as exc:
                     print(f"[js8-tracker] FCC offline error for {callsign}: {exc}", flush=True)
+
+            # Fallback to offline Canadian database
+            if not grid:
+                try:
+                    grid = ca_lookup_grid(callsign)
+                    if grid:
+                        print(f"[js8-tracker] lookup {callsign} -> {grid} (Canada offline)", flush=True)
+                except Exception as exc:
+                    print(f"[js8-tracker] Canada offline error for {callsign}: {exc}", flush=True)
 
             # Store result and update DB
             _grid_cache.put(callsign, grid)
@@ -1927,6 +1962,7 @@ def api_status() -> StatusResponse:
         last_prune_deleted=snapshot["last_prune_deleted"],
         js8call_api_connected=snapshot["js8call_api_connected"],
         fcc_db_available=FCC_DB_PATH.exists(),
+        ca_db_available=CA_DB_PATH.exists(),
         js8call_api_packets=snapshot["js8call_api_packets"],
         current_band=snapshot["current_band"],
         current_dial_freq_hz=snapshot["current_dial_freq_hz"],
@@ -2334,6 +2370,7 @@ def api_config_get() -> dict:
         "http_port": HTTP_PORT,
         "js8call_api_port": JS8CALL_API_PORT,
         "fcc_db_available": FCC_DB_PATH.exists(),
+        "ca_db_available": CA_DB_PATH.exists(),
         "db_prune_events_days": DB_PRUNE_EVENTS_DAYS,
         "db_prune_stations_days": DB_PRUNE_STATIONS_DAYS,
         "db_prune_interval_hours": DB_PRUNE_INTERVAL_HOURS,
@@ -2550,6 +2587,13 @@ if __name__ == "__main__":
             STATUS["fcc_db_available"] = True
     else:
         print(f"[js8-tracker] FCC offline database not found. Run: python3 setup_fcc_db.py", flush=True)
+
+    if CA_DB_PATH.exists():
+        print(f"[js8-tracker] Canada offline database: {CA_DB_PATH}", flush=True)
+        with STATUS_LOCK:
+            STATUS["ca_db_available"] = True
+    else:
+        print(f"[js8-tracker] Canada offline database not found (optional). Run: python3 setup_canada_db.py", flush=True)
 
     print(f"[js8-tracker] build tag: {BUILD_TAG}", flush=True)
     print(f"[js8-tracker] starting HTTP on {HTTP_HOST}:{HTTP_PORT}", flush=True)
