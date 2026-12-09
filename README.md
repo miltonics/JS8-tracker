@@ -11,7 +11,7 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
 - Receives decoded JS8 messages from JS8Call over UDP (port 2237 — WSJT-X format)
 - Connects to the JS8Call JSON API (port 2239) for richer data: spot grids, your own TX, band/frequency tracking
 - Classifies each decode: heartbeat, SNR report, directed message, group broadcast, HEARING, relay, etc.
-- Looks up station grid squares via HamQTH → callook.info → offline FCC database (fallback chain)
+- Looks up station grid squares via HamQTH → callook.info → offline FCC database → offline Canadian database (fallback chain)
 - Reassembles fragmented long messages before classification
 - Stores station state, connections, groups, and events in a local SQLite database
 - Automatically prunes old data (configurable retention)
@@ -175,6 +175,24 @@ python3 setup_fcc_db.py --update   # re-download fresh data
 
 ---
 
+
+## Step 9 — Offline Canadian database (optional, Canadian callsigns)
+
+```bash
+python3 setup_canada_db.py
+```
+
+Downloads the ISED amateur callsign list and GeoNames postal-code centroids, then builds `ca_offline.db`. Each callsign gets a 4-character grid from the first three characters of its postal code (roughly neighbourhood to regional precision). Only callsign, postal prefix and grid are stored; names and street addresses are discarded.
+
+If the downloads fail, fetch the two files by hand and point the script at them:
+
+```bash
+python3 setup_canada_db.py --ised-file amateur_delim.zip --geonames-file CA.zip
+python3 setup_canada_db.py --check
+```
+
+Postal code centroids are from GeoNames (geonames.org), licensed CC BY 4.0.
+
 ## Step 9 — Configure JS8Call
 
 In JS8Call: **File → Settings → Reporting**
@@ -315,11 +333,13 @@ JS8-tracker/
 ├── js8_tracker_backend.py   # Python backend — edit MYCALL here
 ├── js8_tracker_ui.html      # Browser UI — served at http://127.0.0.1:5000
 ├── setup_fcc_db.py          # One-time FCC offline database setup
+├── setup_canada_db.py       # Optional Canadian offline database setup
 ├── requirements.txt         # Python dependencies
 ├── setup/
 │   └── js8tracker.service   # systemd user service template
 ├── README.md                # This file
-└── fcc_offline.db           # FCC database (created by setup_fcc_db.py, not in git)
+├── fcc_offline.db           # FCC database (created by setup_fcc_db.py, not in git)
+└── ca_offline.db            # Canadian database (created by setup_canada_db.py, not in git)
 ```
 
 ---
