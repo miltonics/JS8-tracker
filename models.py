@@ -1,0 +1,70 @@
+"""Shared event types and the ParsedEvent record for JS8-tracker."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Literal, Optional
+
+CONF_NONE = "none"
+
+
+CONF_LOW = "low"
+
+
+CONF_MED = "medium"
+
+
+CONF_HIGH = "high"
+
+
+class EventType(str, Enum):
+    HEARTBEAT_DIRECT = "heartbeat_direct"
+    HEARTBEAT_REPORT = "heartbeat_report"
+    SNR_REPORT = "snr_report"
+    DIRECTED_MESSAGE = "directed_message"
+    DIRECTED_ACK = "directed_ack"
+    DIRECTED_QUERY = "directed_query"
+    DIRECTED_INFO = "directed_info"
+    DIRECTED_GRID = "directed_grid"
+    DIRECTED_STATUS = "directed_status"
+    DIRECTED_RELAY  = "directed_relay"
+    DIRECTED_HEARING       = "directed_hearing"
+    DIRECTED_HEARING_QUERY = "directed_hearing_query"
+    DIRECTED_CALL           = "directed_call"
+    BROADCAST_GROUP = "broadcast_group"
+    BROADCAST_CQ = "broadcast_cq"
+    ACTIVITY_DIRECT = "activity_direct"
+    ACTIVITY_INFERRED = "activity_inferred"
+    UNKNOWN = "unknown"
+
+
+HearingLayer = Literal["direct", "reported", "inferred"]
+
+
+Confidence = Literal["none", "low", "medium", "high"]
+
+
+GridSource = Literal["transmitted", "reported", "lookup", "inferred", "unknown"]
+
+
+@dataclass
+class ParsedEvent:
+    id: str
+    timestamp: str
+    raw_text: str
+    event_type: str
+    source_station: Optional[str]
+    target_station: Optional[str]
+    group_name: Optional[str]
+    snr: Optional[int]
+    hearing_layer: HearingLayer
+    confidence: Confidence
+    grid_in_text: Optional[str]
+    parser_note: Optional[str]
+    tactical_type: Optional[str] = None
+    priority: str = "normal"
+    dial_freq_hz: Optional[int] = None
+    band: Optional[str] = None
+    tactical_type: Optional[str] = None
+    priority: str = "normal"

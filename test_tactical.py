@@ -127,6 +127,7 @@ class TestTacticalParser(unittest.TestCase):
 
 
 try:
+    import db
     import js8_tracker_backend as backend
     HAS_BACKEND = True
 except ImportError:
@@ -136,14 +137,14 @@ except ImportError:
 @unittest.skipUnless(HAS_BACKEND, "backend dependencies not installed in active interpreter")
 class TestTacticalBackendPipeline(unittest.TestCase):
     def setUp(self):
-        self._orig_db = backend.DB_PATH
+        self._orig_db = db.DB_PATH
         fd, self._tmp_db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        backend.DB_PATH = self._tmp_db
+        db.DB_PATH = self._tmp_db
         backend.init_db()
 
     def tearDown(self):
-        backend.DB_PATH = self._orig_db
+        db.DB_PATH = self._orig_db
         if os.path.exists(self._tmp_db):
             os.remove(self._tmp_db)
 
