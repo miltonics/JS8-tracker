@@ -158,12 +158,12 @@ html, body {
 #panel-stations { width: 280px; min-width: 120px; flex-shrink: 0; }
 #panel-map      { flex: 1; min-width: 200px; }
 #panel-events   { width: 300px; min-width: 120px; flex-shrink: 0; }
-#panel-stations.hidden, #panel-map.hidden, #panel-events.hidden, #panel-graph.hidden { display: none !important; }
+#panel-stations.hidden, #panel-map.hidden, #panel-events.hidden, #panel-graph.hidden, #panel-tactical.hidden { display: none !important; }
 .drag-handle.hidden { display: none !important; }
 #panel-stations { display: flex; }
 #panel-map      { display: flex; }
 #panel-events   { display: flex; }
-#panel-stations.hidden, #panel-map.hidden, #panel-events.hidden, #panel-graph.hidden { display: none; }
+#panel-stations.hidden, #panel-map.hidden, #panel-events.hidden, #panel-graph.hidden, #panel-tactical.hidden { display: none; }
 
 /* ── PANELS ───────────────────────────────────────────── */
 .panel {
@@ -1111,6 +1111,255 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
   pointer-events: none;
 }
 
+/* ── TACTICAL PANEL ─────────────────────────────────────── */
+#panel-tactical {
+  width: 350px;
+  min-width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.tac-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--amber-dim);
+  color: var(--amber);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+}
+.tac-badge.emerg { background: var(--red-dim); color: #ff8090; }
+.tac-badge.hidden { display: none; }
+.tac-rx-tag {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--green);
+  border: 1px solid var(--green-dim);
+  background: #002818;
+  padding: 1px 5px;
+  border-radius: 2px;
+  letter-spacing: 0.06em;
+}
+.tac-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg3);
+  flex-shrink: 0;
+}
+.tac-tab {
+  flex: 1;
+  text-align: center;
+  padding: 5px 4px;
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-mute);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.12s;
+}
+.tac-tab:hover { color: var(--text); }
+.tac-tab.active { color: var(--cyan); border-bottom-color: var(--cyan); background: var(--bg2); }
+.tac-view { display: none; flex: 1; overflow-y: auto; overflow-x: hidden; flex-direction: column; }
+.tac-view.active { display: flex; }
+.tac-toolbar {
+  display: flex;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg3);
+  flex-wrap: wrap;
+  align-items: center;
+  flex-shrink: 0;
+}
+.tac-input {
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  padding: 2px 6px;
+  border-radius: 2px;
+  outline: none;
+}
+.tac-input:focus { border-color: var(--cyan); }
+.tac-btn {
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+  color: var(--cyan);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.tac-btn:hover { border-color: var(--cyan); background: var(--blue-dim); }
+.tac-btn.pinned { background: #2a2000; border-color: var(--amber); color: var(--amber); }
+.tac-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.tac-stat-card {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 5px 7px;
+}
+.tac-stat-card.alert { border-color: var(--red); background: #240a10; }
+.tac-stat-lbl { font-size: var(--fs-xs); color: var(--text-mute); text-transform: uppercase; letter-spacing: 0.08em; }
+.tac-stat-val { font-family: var(--mono); font-size: var(--fs-lg); color: var(--text); font-weight: 700; }
+.tac-stat-card.alert .tac-stat-val { color: #ff7080; }
+.tac-section-hdr {
+  padding: 6px 8px 4px;
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+  background: rgba(21,27,34,0.6);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.tac-card {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.tac-card.emerg { border-left: 3px solid var(--red); background: rgba(229,48,64,0.08); }
+.tac-card.urgent { border-left: 3px solid var(--amber); background: rgba(240,160,32,0.06); }
+.tac-card-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.tac-kind {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.tk-SITREP   { background: #002a38; color: var(--cyan); }
+.tk-SALUTE   { background: #2a1800; color: var(--amber); }
+.tk-POSREP   { background: #003820; color: var(--green); }
+.tk-SPOT     { background: #2a1525; color: #ff80b0; }
+.tk-CHECK-IN { background: #152a40; color: #70b8ff; }
+.tk-WX       { background: #1a2430; color: #a0d0ff; }
+.tk-msg_to, .tk-MSG_TO { background: #252048; color: #b0a8ff; }
+.tk-directed_msg, .tk-MSG { background: #1a2038; color: #88a8ff; }
+.tk-bulletin, .tk-BULLETIN { background: #002830; color: var(--cyan); }
+.tk-query_msgs, .tk-query_msg_id, .tk-yes_msg, .tk-no_msgs { background: #1a2028; color: var(--text-dim); }
+.tk-EMERG    { background: var(--red-dim); color: #ff8090; }
+.tac-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.tac-chip {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+  padding: 1px 5px;
+  border-radius: 2px;
+  color: var(--text);
+}
+.tac-chip b { color: var(--text-dim); font-weight: 400; margin-right: 3px; }
+.tac-body {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  word-break: break-word;
+  line-height: 1.35;
+}
+.tac-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-mute);
+  margin-top: 2px;
+}
+.tac-mailbox-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(15,19,24,0.7);
+}
+.tac-mbox-pill {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  padding: 2px 6px;
+  border: 1px solid var(--border2);
+  border-radius: 2px;
+  background: var(--bg3);
+  color: var(--text);
+  cursor: pointer;
+}
+.tac-mbox-pill .cnt { color: var(--amber); margin-left: 4px; font-weight: 700; }
+.tac-net-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg3);
+}
+.tac-net-pill {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  padding: 2px 7px;
+  border: 1px solid var(--border2);
+  border-radius: 2px;
+  background: var(--bg2);
+  color: var(--cyan);
+  cursor: pointer;
+}
+.tac-net-pill.active { background: var(--blue-dim); border-color: var(--cyan); color: #fff; }
+.tac-roster-row {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.tac-roster-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tac-link-tag {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+.ev-tac-badge {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  padding: 0 4px;
+  border-radius: 2px;
+  margin-left: 4px;
+  background: #002a38;
+  color: var(--cyan);
+}
+.ev-tac-badge.emerg { background: var(--red-dim); color: #ff8090; }
+.ev-tac-badge.urgent { background: var(--amber-dim); color: var(--amber); }
+
 /* ── RESPONSIVE ──────────────────────────────────────── */
 @media (max-width: 900px) {
   #main { grid-template-columns: 1fr; grid-template-rows: auto 300px auto; overflow-y: auto; }
@@ -1208,6 +1457,7 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
     <div class="ptoggle active" id="pt-stations" onclick="togglePanel('stations')">Stations</div>
     <div class="ptoggle active" id="pt-map"      onclick="togglePanel('map')">Map</div>
     <div class="ptoggle active" id="pt-events"   onclick="togglePanel('events')">Events</div>
+    <div class="ptoggle active" id="pt-tactical" onclick="togglePanel('tactical')" title="Tactical digest, inbox, reports & nets">Tactical <span id="tac-badge" class="tac-badge hidden">0</span></div>
     <div class="ptoggle" id="pt-graph" onclick="togglePanel('graph')" title="Network graph">Graph</div>
     <div class="ptoggle-sep"></div>
     <div class="ptoggle" id="pt-replay" onclick="openReplaySetup()" title="Replay historical traffic">Replay</div>
@@ -1364,6 +1614,7 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       <div class="pill" data-etype="snr"       onclick="setEventFilter(this)">SNR</div>
       <div class="pill" data-etype="directed"  onclick="setEventFilter(this)">Directed</div>
       <div class="pill" data-etype="group"     onclick="setEventFilter(this)">Group</div>
+      <div class="pill" data-etype="tactical"  onclick="setEventFilter(this)">Tactical</div>
     </div>
     <div class="panel-body" id="event-list">
       <div class="empty-state">Waiting for events…</div>
@@ -1375,6 +1626,59 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
     </div>
     <div class="sd-body" id="sd-body"></div>
   </div>
+  </div>
+
+  <div class="drag-handle" id="drag-tactical" title="Drag to resize"></div>
+
+  <!-- TACTICAL CONSOLE PANEL -->
+  <div class="panel" id="panel-tactical">
+    <div class="panel-header">
+      <span class="panel-title">Tactical Console</span>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span class="tac-rx-tag" title="Strict passive listen-only mode">RX-ONLY</span>
+        <button class="tac-btn" onclick="fetchTactical(true)" title="Refresh tactical views">↻</button>
+      </div>
+    </div>
+    <div class="tac-tabs">
+      <div class="tac-tab active" data-tactab="digest"  onclick="switchTacTab('digest')">Digest</div>
+      <div class="tac-tab"        data-tactab="inbox"   onclick="switchTacTab('inbox')">Inbox</div>
+      <div class="tac-tab"        data-tactab="reports" onclick="switchTacTab('reports')">Reports</div>
+      <div class="tac-tab"        data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
+    </div>
+    <div class="tac-view active" id="tac-view-digest">
+      <div class="empty-state">Loading digest…</div>
+    </div>
+    <div class="tac-view" id="tac-view-inbox">
+      <div class="tac-toolbar">
+        <div class="pill active" data-sfkind="all" onclick="setInboxKind('all', this)">All</div>
+        <div class="pill" data-sfkind="mail" onclick="setInboxKind('mail', this)">Mail</div>
+        <div class="pill" data-sfkind="queries" onclick="setInboxKind('queries', this)">Queries</div>
+        <div class="pill" data-sfkind="bulletin" onclick="setInboxKind('bulletin', this)">Bulletins</div>
+        <input class="tac-input" id="tac-inbox-call" placeholder="Call filter" style="width:86px;margin-left:auto;" oninput="renderInboxFilterCall(this.value)">
+      </div>
+      <div id="tac-inbox-mailbox"></div>
+      <div id="tac-inbox-list" style="flex:1;overflow-y:auto;"></div>
+    </div>
+    <div class="tac-view" id="tac-view-reports">
+      <div class="tac-toolbar" id="tac-report-filters">
+        <div class="pill active" data-rtype="ALL" onclick="setReportFilter('ALL', this)">All</div>
+        <div class="pill" data-rtype="CHECK-IN" onclick="setReportFilter('CHECK-IN', this)">Check-In</div>
+        <div class="pill" data-rtype="SITREP" onclick="setReportFilter('SITREP', this)">SITREP</div>
+        <div class="pill" data-rtype="SALUTE" onclick="setReportFilter('SALUTE', this)">SALUTE</div>
+        <div class="pill" data-rtype="POSREP" onclick="setReportFilter('POSREP', this)">POSREP</div>
+        <div class="pill" data-rtype="SPOT" onclick="setReportFilter('SPOT', this)">SPOT</div>
+        <div class="pill" data-rtype="WX" onclick="setReportFilter('WX', this)">WX</div>
+      </div>
+      <div id="tac-reports-list" style="flex:1;overflow-y:auto;"></div>
+    </div>
+    <div class="tac-view" id="tac-view-nets">
+      <div class="tac-toolbar">
+        <input class="tac-input" id="tac-pin-net-input" placeholder="@NETNAME" style="width:105px;">
+        <button class="tac-btn" onclick="pinNewNet()">+ Pin Net</button>
+      </div>
+      <div class="tac-net-strip" id="tac-net-strip"></div>
+      <div id="tac-net-detail" style="flex:1;overflow-y:auto;"></div>
+    </div>
   </div>
 
   <div class="drag-handle hidden" id="drag-graph" title="Drag to resize"></div>
@@ -1404,7 +1708,7 @@ let _settings = {
   fontSize: 13,  // S=13 M=15 L=17 XL=19
   compact: false,
   headerCollapsed: false,
-  panelsVisible: { stations: true, map: true, events: true, graph: false },
+  panelsVisible: { stations: true, map: true, events: true, tactical: true, graph: false },
   connectionFadeMinutes: 1,
   connectionDirectOnly: false,
 };
@@ -1415,8 +1719,9 @@ function loadSettings() {
     if (saved) Object.assign(_settings, JSON.parse(saved));
   } catch(e) {}
   // Ensure new settings keys exist even when upgrading from old localStorage
-  if (!_settings.panelsVisible) _settings.panelsVisible = { stations: true, map: true, events: true, graph: false };
+  if (!_settings.panelsVisible) _settings.panelsVisible = { stations: true, map: true, events: true, tactical: true, graph: false };
   if (_settings.panelsVisible.graph === undefined) _settings.panelsVisible.graph = false;
+  if (_settings.panelsVisible.tactical === undefined) _settings.panelsVisible.tactical = true;
   applySettings();
 }
 
@@ -1513,11 +1818,13 @@ function _applyPanelVisible(panel, visible, noSave) {
   const s = _settings.panelsVisible.stations;
   const m = _settings.panelsVisible.map;
   const e = _settings.panelsVisible.events;
+  const t = _settings.panelsVisible.tactical;
   const g = _settings.panelsVisible.graph;
   const dl = document.getElementById('drag-left');
   const dr = document.getElementById('drag-right');
-  if (dl) dl.classList.toggle('hidden', !(s && m) && !(s && e));
-  if (dr) dr.classList.toggle('hidden', !(m && e) && !(s && e));
+  const dt = document.getElementById('drag-tactical');
+  if (dl) dl.classList.toggle('hidden', !s || (!m && !e && !t && !g));
+  if (dr) dr.classList.toggle('hidden', !e || (!m && !s && !t && !g));
   // Start/stop graph simulation
   if (panel === 'graph') {
     if (visible) { setTimeout(initGraph, 100); }
@@ -1527,18 +1834,27 @@ function _applyPanelVisible(panel, visible, noSave) {
   // Flex layout — single visible panel fills full width
   const stEl = document.getElementById('panel-stations');
   const evEl = document.getElementById('panel-events');
+  const taEl = document.getElementById('panel-tactical');
   const grEl = document.getElementById('panel-graph');
-  const visCount = [s, m, e, g].filter(Boolean).length;
+  const visCount = [s, m, e, t, g].filter(Boolean).length;
 
   if (visCount === 1) {
     // Only one panel open — give it all the space
     if (s && stEl) { stEl.style.flex = '1'; stEl.style.width = 'auto'; }
     if (e && evEl) { evEl.style.flex = '1'; evEl.style.width = 'auto'; }
+    if (t && taEl) { taEl.style.flex = '1'; taEl.style.width = 'auto'; }
     if (g && grEl) { grEl.style.flex = '1'; grEl.style.width = 'auto'; }
   } else {
     // Multiple panels — side panels fixed width, map/graph flex
     if (stEl) stEl.style.flex = '';
     if (evEl) { evEl.style.flex = ''; evEl.style.width = evEl._savedWidth || '300px'; }
+    if (taEl) {
+      if (!m && !g) {
+        taEl.style.flex = '1'; taEl.style.width = 'auto';
+      } else {
+        taEl.style.flex = ''; taEl.style.width = taEl._savedWidth || '350px';
+      }
+    }
     if (grEl) {
       if (!m) {
         // No map — graph shares space equally
@@ -1548,14 +1864,15 @@ function _applyPanelVisible(panel, visible, noSave) {
         grEl.style.flex = ''; grEl.style.width = grEl._savedWidth || '300px';
       }
     }
-    // If map hidden, stations/events/graph share equally
-    if (!m && s && e && !g) {
+    // If map hidden, stations/events share equally when no tactical/graph
+    if (!m && s && e && !t && !g) {
       if (stEl) stEl.style.flex = '1';
       if (evEl) { evEl.style.flex = '1'; evEl.style.width = 'auto'; }
     }
   }
 
-  // Show/hide drag-graph handle
+  // Show/hide drag-tactical and drag-graph handles
+  if (dt) dt.classList.toggle('hidden', !t || visCount <= 1);
   const dg = document.getElementById('drag-graph');
   if (dg) dg.classList.toggle('hidden', !g || visCount <= 1);
 
@@ -1644,7 +1961,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.4.6.2";
+const UI_VERSION = "0.5.0";
 let _replayNow = null;
 
 function _nowMs() {
@@ -1741,6 +2058,7 @@ function setBand(band) {
   fetchEvents();
   fetchConnections();
   fetchGroups();
+  fetchTactical();
   maybeRefreshGraph();
 }
 
@@ -1804,6 +2122,7 @@ function applyWindow(mins) {
   fetchEvents();
   fetchConnections();
   fetchGroups();
+  fetchTactical();
 }
 
 function onWindowSelect(el) {
@@ -2368,11 +2687,22 @@ async function fetchEvents() {
   } catch(e) {}
 }
 
+function escHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderEvents() {
   const list = document.getElementById('event-list');
 
   const filtered = _allEvents.filter(e => {
     if (eventTypeFilter === 'all') return true;
+    if (eventTypeFilter === 'tactical') return !!(e.tactical_type || (e.priority && e.priority !== 'normal'));
     return eventTypeGroup(e.event_type) === eventTypeFilter;
   });
 
@@ -2384,19 +2714,21 @@ function renderEvents() {
   list.innerHTML = filtered.map(e => {
     const isSelEvt = selectedEvent && selectedEvent.src === e.source_station && selectedEvent.dst === e.target_station;
     const srcHtml = e.source_station
-      ? `<span class="event-call src">${e.source_station}</span> → ` : '';
+      ? `<span class="event-call src">${escHtml(e.source_station)}</span> → ` : '';
     const dstHtml = e.target_station
-      ? `<span class="event-call dst">${e.target_station}</span>` : '';
+      ? `<span class="event-call dst">${escHtml(e.target_station)}</span>` : '';
     const grpHtml = e.group_name
-      ? ` <span class="event-call grp">${e.group_name}</span>` : '';
+      ? ` <span class="event-call grp">${escHtml(e.group_name)}</span>` : '';
     const snrHtml = e.snr !== null && e.snr !== undefined
       ? `<span class="event-snr">${e.snr > 0 ? '+' : ''}${e.snr}dB</span>` : '';
+    const tacBadge = e.tactical_type
+      ? `<span class="ev-tac-badge ${e.priority === 'emergency' ? 'emerg' : (e.priority === 'urgent' ? 'urgent' : '')}">${escHtml(e.tactical_type)}</span>` : '';
 
-    return `<div class="event-row ${isSelEvt ? 'event-row-selected' : ''}" style="cursor:pointer;" onclick="selectEvent('${e.source_station||''}','${e.target_station||e.group_name||''}')">
+    return `<div class="event-row ${isSelEvt ? 'event-row-selected' : ''}" style="cursor:pointer;" onclick="selectEvent('${escHtml(e.source_station||'')}','${escHtml(e.target_station||e.group_name||'')}')">
       <span class="event-time">${fmtTime(e.timestamp)}</span>
-      <span class="event-type-badge type-${e.event_type}">${fmtEventType(e.event_type)}</span>
+      <span class="event-type-badge type-${escHtml(e.event_type)}">${fmtEventType(e.event_type)}</span>${tacBadge}
       ${srcHtml}${dstHtml}${grpHtml}${snrHtml}
-      <span class="event-raw">${e.raw_text}</span>
+      <span class="event-raw">${escHtml(e.raw_text)}</span>
     </div>`;
   }).join('');
 }
@@ -2625,9 +2957,10 @@ setInterval(tickPendingTimers, 1000);
 
 // ── DRAG-TO-RESIZE ────────────────────────────────────────
 function initDragHandles() {
-  setupDragHandle('drag-left',  'panel-stations', 'left',  120, 600);
-  setupDragHandle('drag-right', 'panel-events',   'right', 120, 600);
-  setupDragHandle('drag-graph',  'panel-graph',    'right', 160, 1400);
+  setupDragHandle('drag-left',     'panel-stations', 'left',  120, 600);
+  setupDragHandle('drag-right',    'panel-events',   'right', 120, 600);
+  setupDragHandle('drag-tactical', 'panel-tactical', 'right', 220, 700);
+  setupDragHandle('drag-graph',    'panel-graph',    'right', 160, 1400);
 }
 
 function setupDragHandle(handleId, panelId, side, minW, maxW) {
@@ -3202,6 +3535,408 @@ function maybeRefreshGraph() {
   }
 }
 
+// ── TACTICAL CONSOLE (DIGEST, INBOX, REPORTS, NETS) ───────
+let _tacTab = 'digest';
+let _tacInboxKind = 'all';
+let _tacInboxCall = '';
+let _tacReportType = 'ALL';
+let _tacSelectedNet = null;
+let _tacDigestData = null;
+let _tacInboxData = null;
+let _tacReportsData = null;
+let _tacNetsData = [];
+
+function _tacQueryParams(extra = {}) {
+  const params = new URLSearchParams();
+  params.set('minutes', String(activeWindowMin || 360));
+  const bandParam = getActiveBandParam();
+  if (bandParam) params.set('band', bandParam);
+  Object.entries(extra).forEach(([k, v]) => {
+    if (v !== null && v !== undefined && v !== '') params.set(k, String(v));
+  });
+  return params.toString();
+}
+
+function switchTacTab(tab) {
+  _tacTab = tab;
+  document.querySelectorAll('.tac-tab').forEach(el => {
+    el.classList.toggle('active', el.dataset.tactab === tab);
+  });
+  document.querySelectorAll('.tac-view').forEach(el => {
+    el.classList.toggle('active', el.id === 'tac-view-' + tab);
+  });
+  fetchTactical(true);
+}
+
+function openNetInTactical(name) {
+  _tacSelectedNet = name;
+  if (!_settings.panelsVisible.tactical) {
+    _settings.panelsVisible.tactical = true;
+    _applyPanelVisible('tactical', true);
+  }
+  switchTacTab('nets');
+}
+
+function setInboxKind(kind, el) {
+  _tacInboxKind = kind;
+  document.querySelectorAll('[data-sfkind]').forEach(p => p.classList.remove('active'));
+  if (el) el.classList.add('active');
+  fetchTacInbox();
+}
+
+function renderInboxFilterCall(val) {
+  _tacInboxCall = (val || '').trim().toUpperCase();
+  fetchTacInbox();
+}
+
+function setReportFilter(rtype, el) {
+  _tacReportType = rtype;
+  document.querySelectorAll('[data-rtype]').forEach(p => p.classList.remove('active'));
+  if (el) el.classList.add('active');
+  fetchTacReports();
+}
+
+async function fetchTactical(forceAll = false) {
+  try {
+    await fetchTacDigest();
+    if (forceAll || _tacTab === 'inbox')   await fetchTacInbox();
+    if (forceAll || _tacTab === 'reports') await fetchTacReports();
+    if (forceAll || _tacTab === 'nets')    await fetchTacNets();
+  } catch (e) {}
+}
+
+async function fetchTacDigest() {
+  const r = await fetch(`${API}/api/tactical/digest?${_tacQueryParams()}`);
+  if (!r.ok) return;
+  _tacDigestData = await r.json();
+  _updateTacBadge(_tacDigestData.summary);
+  renderTacDigest();
+}
+
+async function fetchTacInbox() {
+  const q = _tacQueryParams({
+    kind: _tacInboxKind,
+    call: _tacInboxCall,
+  });
+  const r = await fetch(`${API}/api/tactical/inbox?${q}`);
+  if (!r.ok) return;
+  _tacInboxData = await r.json();
+  renderTacInbox();
+}
+
+async function fetchTacReports() {
+  const q = _tacQueryParams({ report_type: _tacReportType });
+  const r = await fetch(`${API}/api/tactical/reports?${q}`);
+  if (!r.ok) return;
+  _tacReportsData = await r.json();
+  renderTacReports();
+}
+
+async function fetchTacNets() {
+  const r = await fetch(`${API}/api/tactical/nets?${_tacQueryParams()}`);
+  if (!r.ok) return;
+  _tacNetsData = await r.json();
+  if (!_tacSelectedNet && _tacNetsData.length) {
+    _tacSelectedNet = _tacNetsData[0].name;
+  } else if (_tacSelectedNet && !_tacNetsData.some(n => n.name === _tacSelectedNet)) {
+    _tacSelectedNet = _tacNetsData.length ? _tacNetsData[0].name : null;
+  }
+  renderTacNets();
+}
+
+function _updateTacBadge(summary) {
+  const badge = document.getElementById('tac-badge');
+  if (!badge || !summary) return;
+  const total = (summary.emergency_count || 0) + (summary.report_count || 0) + (summary.msg_count || 0) + (summary.bulletin_count || 0);
+  if (total === 0) {
+    badge.classList.add('hidden');
+    badge.classList.remove('emerg');
+    return;
+  }
+  badge.textContent = summary.emergency_count > 0 ? `!${summary.emergency_count}` : String(total);
+  badge.classList.remove('hidden');
+  badge.classList.toggle('emerg', (summary.emergency_count || 0) > 0);
+}
+
+function renderTacDigest() {
+  const el = document.getElementById('tac-view-digest');
+  if (!el || !_tacDigestData) return;
+  const d = _tacDigestData;
+  const s = d.summary || {};
+
+  const statHtml = `<div class="tac-stat-grid">
+    <div class="tac-stat-card ${s.emergency_count > 0 ? 'alert' : ''}">
+      <div class="tac-stat-lbl">Emerg / Urg</div>
+      <div class="tac-stat-val">${s.emergency_count || 0}</div>
+    </div>
+    <div class="tac-stat-card">
+      <div class="tac-stat-lbl">Reports</div>
+      <div class="tac-stat-val" style="color:var(--cyan);">${s.report_count || 0}</div>
+    </div>
+    <div class="tac-stat-card">
+      <div class="tac-stat-lbl">Mail / S&amp;F</div>
+      <div class="tac-stat-val" style="color:#b0a8ff;">${s.msg_count || 0}</div>
+    </div>
+    <div class="tac-stat-card">
+      <div class="tac-stat-lbl">Bulletins</div>
+      <div class="tac-stat-val" style="color:var(--amber);">${s.bulletin_count || 0}</div>
+    </div>
+    <div class="tac-stat-card">
+      <div class="tac-stat-lbl">Active Nets</div>
+      <div class="tac-stat-val" style="color:var(--green);">${s.active_nets || 0}</div>
+    </div>
+    <div class="tac-stat-card">
+      <div class="tac-stat-lbl">Relays / Hear</div>
+      <div class="tac-stat-val">${s.relay_hearing_count || 0}</div>
+    </div>
+  </div>`;
+
+  let html = statHtml;
+
+  // Emergencies & Urgent alerts
+  if (d.emergencies && d.emergencies.length) {
+    html += `<div class="tac-section-hdr"><span>Priority / Emergencies</span><span>${d.emergencies.length}</span></div>`;
+    html += d.emergencies.map(ev => `<div class="tac-card ${escHtml(ev.priority)}">
+      <div class="tac-card-top">
+        <span class="tac-kind tk-EMERG">${escHtml((ev.priority || 'ALERT').toUpperCase())}</span>
+        ${ev.source_station ? `<span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(ev.source_station)}')">${escHtml(ev.source_station)}</span>` : ''}
+        ${ev.group_name ? `<span class="event-call grp">${escHtml(ev.group_name)}</span>` : ''}
+        <span class="tac-meta" style="margin-left:auto;">${fmtAge(ev.timestamp)}</span>
+      </div>
+      <div class="tac-body">${escHtml(ev.raw_text)}</div>
+    </div>`).join('');
+  }
+
+  // Pending Store-and-Forward Mailbox summary
+  if (d.mailbox_summary && d.mailbox_summary.length) {
+    html += `<div class="tac-section-hdr"><span>Pending Mail (MSG TO)</span><span>${d.mailbox_summary.length} calls</span></div>`;
+    html += `<div class="tac-mailbox-bar">` + d.mailbox_summary.map(m =>
+      `<span class="tac-mbox-pill" onclick="switchTacTab('inbox');document.getElementById('tac-inbox-call').value='${escHtml(m.to_call)}';renderInboxFilterCall('${escHtml(m.to_call)}')">${escHtml(m.to_call)}<span class="cnt">${m.pending_count}/${m.total_count}</span></span>`
+    ).join('') + `</div>`;
+  }
+
+  // Active Nets Roll-up
+  html += `<div class="tac-section-hdr"><span>Active Nets</span><span>${(d.nets || []).length}</span></div>`;
+  if (d.nets && d.nets.length) {
+    html += d.nets.slice(0, 6).map(n => `<div class="tac-card" style="cursor:pointer;" onclick="openNetInTactical('${escHtml(n.name)}')">
+      <div class="tac-card-top">
+        <span class="event-call grp">${n.pinned ? '★ ' : ''}${escHtml(n.name)}</span>
+        ${n.net_control ? `<span class="tac-chip"><b>NCS</b>${escHtml(n.net_control)}</span>` : ''}
+        <span class="tac-meta" style="margin-left:auto;">${n.last_activity_at ? fmtAge(n.last_activity_at) : 'idle'}</span>
+      </div>
+      <div class="tac-meta">${n.active_station_count} stations · ${n.checkin_count} check-ins · ${n.report_count} reports · ${n.event_count} events</div>
+    </div>`).join('');
+  } else {
+    html += `<div class="tac-card"><span class="tac-meta">No net traffic in selected window</span></div>`;
+  }
+
+  // Recent Tactical Reports
+  html += `<div class="tac-section-hdr"><span>Recent Reports</span><span>${(d.reports || []).length}</span></div>`;
+  if (d.reports && d.reports.length) {
+    html += d.reports.slice(0, 6).map(_renderReportCard).join('');
+  } else {
+    html += `<div class="tac-card"><span class="tac-meta">No structured reports yet (CHECK-IN, SITREP, SALUTE, POSREP, SPOT, WX)</span></div>`;
+  }
+
+  // Bulletins
+  if (d.bulletins && d.bulletins.length) {
+    html += `<div class="tac-section-hdr"><span>Bulletins</span><span>${d.bulletins.length}</span></div>`;
+    html += d.bulletins.slice(0, 5).map(_renderMessageCard).join('');
+  }
+
+  // Monitoring & Relay Stations
+  if (d.monitoring && d.monitoring.length) {
+    html += `<div class="tac-section-hdr"><span>Monitoring / Relay Stations</span><span>${d.monitoring.length}</span></div>`;
+    html += d.monitoring.slice(0, 8).map(m => `<div class="tac-card" style="cursor:pointer;" onclick="selectStation('${escHtml(m.callsign)}')">
+      <div class="tac-card-top">
+        <span class="event-call src">${escHtml(m.callsign)}</span>
+        ${m.best_grid ? `<span class="tac-chip">${escHtml(m.best_grid)}</span>` : ''}
+        ${m.last_snr !== null && m.last_snr !== undefined ? `<span class="event-snr">${m.last_snr > 0 ? '+' : ''}${m.last_snr}dB</span>` : ''}
+        <span class="tac-meta" style="margin-left:auto;">${m.relay_hearing_count} hear/relay · ${m.activity_count} rx · ${fmtAge(m.last_seen_at)}</span>
+      </div>
+    </div>`).join('');
+  }
+
+  el.innerHTML = html;
+}
+
+function _renderMessageCard(m) {
+  const relayTxt = m.relay_call ? ` <span class="tac-meta">via ${escHtml(m.relay_call)}</span>` : '';
+  const statusTag = m.kind === 'msg_to'
+    ? `<span class="tac-chip">${escHtml(m.status)}</span>` : '';
+  return `<div class="tac-card ${m.priority === 'emergency' ? 'emerg' : (m.priority === 'urgent' ? 'urgent' : '')}">
+    <div class="tac-card-top">
+      <span class="tac-kind tk-${escHtml(m.kind)}">${escHtml(m.kind.toUpperCase())}</span>
+      ${m.from_call ? `<span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(m.from_call)}')">${escHtml(m.from_call)}</span>` : ''}
+      ${m.to_call ? `→ <span class="event-call dst" style="cursor:pointer;" onclick="selectStation('${escHtml(m.to_call)}')">${escHtml(m.to_call)}</span>` : ''}
+      ${relayTxt}
+      ${m.group_name ? `<span class="event-call grp">${escHtml(m.group_name)}</span>` : ''}
+      ${m.msg_ref ? `<span class="tac-chip">#${escHtml(m.msg_ref)}</span>` : ''}
+      ${statusTag}
+      <span class="tac-meta" style="margin-left:auto;">${fmtTime(m.timestamp)}</span>
+    </div>
+    <div class="tac-body">${escHtml(m.body || '')}</div>
+  </div>`;
+}
+
+function renderTacInbox() {
+  const mboxEl = document.getElementById('tac-inbox-mailbox');
+  const listEl = document.getElementById('tac-inbox-list');
+  if (!mboxEl || !listEl || !_tacInboxData) return;
+
+  const summary = _tacInboxData.mailbox_summary || [];
+  if (summary.length) {
+    mboxEl.innerHTML = `<div class="tac-mailbox-bar">` + summary.map(m =>
+      `<span class="tac-mbox-pill" onclick="document.getElementById('tac-inbox-call').value='${escHtml(m.to_call)}';renderInboxFilterCall('${escHtml(m.to_call)}')" title="From: ${escHtml(m.from_calls.join(', '))}">${escHtml(m.to_call)}<span class="cnt">${m.pending_count}/${m.total_count}</span></span>`
+    ).join('') + `</div>`;
+  } else {
+    mboxEl.innerHTML = '';
+  }
+
+  const items = _tacInboxData.items || [];
+  if (!items.length) {
+    listEl.innerHTML = '<div class="empty-state">No store-and-forward messages or bulletins in window</div>';
+    return;
+  }
+  listEl.innerHTML = items.map(_renderMessageCard).join('');
+}
+
+function _renderReportCard(rep) {
+  const fields = rep.fields || {};
+  const chips = Object.entries(fields).map(([k, v]) =>
+    `<span class="tac-chip"><b>${escHtml(k)}</b>${escHtml(v)}</span>`
+  ).join('');
+  return `<div class="tac-card ${rep.priority === 'emergency' ? 'emerg' : (rep.priority === 'urgent' ? 'urgent' : '')}">
+    <div class="tac-card-top">
+      <span class="tac-kind tk-${escHtml(rep.report_type)}">${escHtml(rep.report_type)}</span>
+      ${rep.priority !== 'normal' ? `<span class="tac-kind tk-EMERG">${escHtml(rep.priority.toUpperCase())}</span>` : ''}
+      ${rep.from_call ? `<span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(rep.from_call)}')">${escHtml(rep.from_call)}</span>` : ''}
+      ${rep.group_name ? `<span class="event-call grp">${escHtml(rep.group_name)}</span>` : ''}
+      ${rep.grid ? `<span class="tac-chip">${escHtml(rep.grid)}</span>` : ''}
+      <span class="tac-meta" style="margin-left:auto;">${fmtTime(rep.timestamp)}</span>
+    </div>
+    ${chips ? `<div class="tac-chips">${chips}</div>` : `<div class="tac-body">${escHtml(rep.summary || rep.raw_text)}</div>`}
+    <div class="tac-meta">${escHtml(rep.raw_text)}</div>
+  </div>`;
+}
+
+function renderTacReports() {
+  const listEl = document.getElementById('tac-reports-list');
+  if (!listEl || !_tacReportsData) return;
+
+  const counts = _tacReportsData.counts_by_type || {};
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  document.querySelectorAll('#tac-report-filters [data-rtype]').forEach(pill => {
+    const rt = pill.dataset.rtype;
+    const base = rt === 'ALL' ? 'All' : (rt === 'CHECK-IN' ? 'Check-In' : rt);
+    const cnt = rt === 'ALL' ? total : (counts[rt] || 0);
+    pill.textContent = cnt > 0 ? `${base} (${cnt})` : base;
+  });
+
+  const items = _tacReportsData.items || [];
+  if (!items.length) {
+    listEl.innerHTML = '<div class="empty-state">No tactical reports in window</div>';
+    return;
+  }
+  listEl.innerHTML = items.map(_renderReportCard).join('');
+}
+
+function renderTacNets() {
+  const stripEl = document.getElementById('tac-net-strip');
+  const detailEl = document.getElementById('tac-net-detail');
+  if (!stripEl || !detailEl) return;
+
+  if (!_tacNetsData.length) {
+    stripEl.innerHTML = '<span class="tac-meta">No active or pinned nets</span>';
+    detailEl.innerHTML = '<div class="empty-state">Pin a net (e.g. @GHOSTNET) or wait for @GROUP traffic</div>';
+    return;
+  }
+
+  stripEl.innerHTML = _tacNetsData.map(n => `<div class="tac-net-pill ${_tacSelectedNet === n.name ? 'active' : ''}" onclick="_tacSelectedNet='${escHtml(n.name)}';renderTacNets();">
+    ${n.pinned ? '★ ' : ''}${escHtml(n.name)} (${n.active_station_count})
+  </div>`).join('');
+
+  const net = _tacNetsData.find(n => n.name === _tacSelectedNet) || _tacNetsData[0];
+  if (!net) return;
+
+  let html = `<div class="tac-card" style="background:var(--bg3);">
+    <div class="tac-card-top">
+      <span class="event-call grp" style="font-size:var(--fs-base);font-weight:700;">${escHtml(net.name)}</span>
+      <button class="tac-btn ${net.pinned ? 'pinned' : ''}" onclick="saveNetConfig('${escHtml(net.name)}', {pinned: ${!net.pinned}})">${net.pinned ? '★ Pinned' : '☆ Pin'}</button>
+      <button class="tac-btn" onclick="selectGroup('${escHtml(net.name)}')">Map Fit</button>
+    </div>
+    <div style="display:flex;gap:4px;margin-top:6px;align-items:center;">
+      <input class="tac-input" id="tac-ncs-input" placeholder="NCS callsign" value="${escHtml(net.net_control || '')}" style="width:105px;">
+      <button class="tac-btn" onclick="saveNetConfig('${escHtml(net.name)}', {net_control: document.getElementById('tac-ncs-input').value})">Set NCS</button>
+      <span class="tac-meta" style="margin-left:auto;">${net.checkin_count} check-ins · ${net.report_count} reports</span>
+    </div>
+  </div>`;
+
+  html += `<div class="tac-section-hdr"><span>Net Roster</span><span>${net.roster.length} stations</span></div>`;
+  if (net.roster.length) {
+    html += net.roster.map(m => {
+      const snrStr = m.last_snr !== null && m.last_snr !== undefined
+        ? `${m.last_snr > 0 ? '+' : ''}${m.last_snr}dB` : '—';
+      const hearsTxt = m.hears && m.hears.length
+        ? `<div class="tac-link-tag">hears: ${m.hears.map(h => escHtml(h.call)).join(', ')}</div>` : '';
+      const heardByTxt = m.heard_by && m.heard_by.length
+        ? `<div class="tac-link-tag">heard by: ${m.heard_by.map(h => escHtml(h.call)).join(', ')}</div>` : '';
+      return `<div class="tac-roster-row">
+        <div class="tac-roster-top">
+          <span class="event-call src" style="cursor:pointer;font-weight:700;" onclick="selectStation('${escHtml(m.callsign)}')">${escHtml(m.callsign)}</span>
+          ${m.is_ncs ? '<span class="tac-kind tk-SALUTE">NCS</span>' : ''}
+          ${m.checked_in ? '<span class="tac-kind tk-CHECK-IN">CKIN</span>' : ''}
+          ${m.last_report_type ? `<span class="tac-kind tk-${escHtml(m.last_report_type)}">${escHtml(m.last_report_type)}</span>` : ''}
+          <span class="tac-chip">${escHtml(m.best_grid || '—')}</span>
+          <span class="event-snr">${snrStr}</span>
+          <span class="tac-meta" style="margin-left:auto;">${m.last_heard_at ? fmtAge(m.last_heard_at) : '—'}</span>
+        </div>
+        ${m.last_report_summary ? `<div class="tac-meta">${escHtml(m.last_report_summary)}</div>` : ''}
+        ${hearsTxt}${heardByTxt}
+      </div>`;
+    }).join('');
+  } else {
+    html += `<div class="tac-card"><span class="tac-meta">No stations heard in this net within window</span></div>`;
+  }
+
+  html += `<div class="tac-section-hdr"><span>Recent Net Traffic</span><span>${net.recent_traffic.length}</span></div>`;
+  if (net.recent_traffic.length) {
+    html += net.recent_traffic.map(ev => `<div class="tac-card">
+      <div class="tac-card-top">
+        <span class="event-time">${fmtTime(ev.timestamp)}</span>
+        ${ev.source_station ? `<span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(ev.source_station)}')">${escHtml(ev.source_station)}</span>` : ''}
+        ${ev.tactical_type ? `<span class="ev-tac-badge">${escHtml(ev.tactical_type)}</span>` : ''}
+      </div>
+      <div class="tac-body">${escHtml(ev.raw_text)}</div>
+    </div>`).join('');
+  }
+
+  detailEl.innerHTML = html;
+}
+
+async function saveNetConfig(name, patch) {
+  try {
+    const clean = encodeURIComponent(name);
+    const r = await fetch(`${API}/api/tactical/nets/${clean}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (r.ok) await fetchTacNets();
+  } catch (e) {}
+}
+
+async function pinNewNet() {
+  const inp = document.getElementById('tac-pin-net-input');
+  if (!inp) return;
+  const raw = inp.value.trim().toUpperCase();
+  if (!raw) return;
+  const name = raw.startsWith('@') ? raw : '@' + raw;
+  inp.value = '';
+  _tacSelectedNet = name;
+  await saveNetConfig(name, { pinned: true });
+}
+
 // ── POLL LOOPS ────────────────────────────────────────────
 async function pollAll() {
   await fetchStatus();
@@ -3209,6 +3944,7 @@ async function pollAll() {
   await fetchEvents();
   await fetchConnections();
   await fetchGroups();
+  await fetchTactical();
 }
 
 loadSettings();
@@ -3220,6 +3956,7 @@ setInterval(() => { if (!_replayNow) fetchStations();    }, POLL_STATIONS_MS);
 setInterval(() => { if (!_replayNow) fetchEvents();      }, POLL_EVENTS_MS);
 setInterval(() => { if (!_replayNow) fetchConnections(); }, POLL_CONNS_MS);
 setInterval(() => { if (!_replayNow) fetchGroups();      }, POLL_CONNS_MS);
+setInterval(() => { if (!_replayNow) fetchTactical();    }, POLL_STATIONS_MS);
 setInterval(() => { if (!_replayNow) fetchAllBands();    }, 30000);
 
 // Refresh ages on station list every 30s without a full API call
