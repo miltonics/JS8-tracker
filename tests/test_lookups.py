@@ -4,9 +4,11 @@ import sqlite3
 
 import pytest
 
+import lookups
+
 
 @pytest.fixture
-def ca_db(tmp_path, monkeypatch, backend_module):
+def ca_db(tmp_path, monkeypatch):
     path = tmp_path / "ca_offline.db"
     con = sqlite3.connect(path)
     con.execute("CREATE TABLE callsigns (callsign TEXT PRIMARY KEY, fsa TEXT, grid TEXT)")
@@ -16,29 +18,29 @@ def ca_db(tmp_path, monkeypatch, backend_module):
     ])
     con.commit()
     con.close()
-    monkeypatch.setattr(backend_module, "CA_DB_PATH", path)
+    monkeypatch.setattr(lookups, "CA_DB_PATH", path)
     return path
 
 
-def test_canada_lookup_hit(backend_module, ca_db):
-    assert backend_module.ca_lookup_grid("VE3ABC") == "FN03"
+def test_canada_lookup_hit(ca_db):
+    assert lookups.ca_lookup_grid("VE3ABC") == "FN03"
 
 
-def test_canada_lookup_ignores_case_and_portable_suffix(backend_module, ca_db):
-    assert backend_module.ca_lookup_grid("ve3abc/P") == "FN03"
+def test_canada_lookup_ignores_case_and_portable_suffix(ca_db):
+    assert lookups.ca_lookup_grid("ve3abc/P") == "FN03"
 
 
-def test_canada_lookup_miss_and_ungridded(backend_module, ca_db):
-    assert backend_module.ca_lookup_grid("K1ABC") is None
-    assert backend_module.ca_lookup_grid("VE9ZZZ") is None
+def test_canada_lookup_miss_and_ungridded(ca_db):
+    assert lookups.ca_lookup_grid("K1ABC") is None
+    assert lookups.ca_lookup_grid("VE9ZZZ") is None
 
 
-def test_canada_lookup_without_database(backend_module, tmp_path, monkeypatch):
-    monkeypatch.setattr(backend_module, "CA_DB_PATH", tmp_path / "missing.db")
-    assert backend_module.ca_lookup_grid("VE3ABC") is None
+def test_canada_lookup_without_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(lookups, "CA_DB_PATH", tmp_path / "missing.db")
+    assert lookups.ca_lookup_grid("VE3ABC") is None
 
 
-def test_fcc_lookup_only_active_licenses(backend_module, tmp_path, monkeypatch):
+def test_fcc_lookup_only_active_licenses(tmp_path, monkeypatch):
     path = tmp_path / "fcc_offline.db"
     con = sqlite3.connect(path)
     con.execute("CREATE TABLE callsigns (callsign TEXT, status TEXT, grid TEXT)")
@@ -48,6 +50,61 @@ def test_fcc_lookup_only_active_licenses(backend_module, tmp_path, monkeypatch):
     ])
     con.commit()
     con.close()
-    monkeypatch.setattr(backend_module, "FCC_DB_PATH", path)
-    assert backend_module.fcc_lookup_grid("KE8SWO") == "EN82"
-    assert backend_module.fcc_lookup_grid("W1OLD") is None
+    monkeypatch.setattr(lookups, "FCC_DB_PATH", path)
+    assert lookups.fcc_lookup_grid("KE8SWO") == "EN82"
+    assert lookups.fcc_lookup_grid("W1OLD") is None
+
+
+class FakeHamQTH:
+    def __init__(self, grid=None, fail=False):
+        self.grid, self.fail = grid, fail
+
+    def lookup_grid(self, callsign):
+        if self.fail:
+            raise RuntimeError("network down")
+        return self.grid
+
+
+@pytest.fixture
+def offline_only(monkeypatch):
+    """No network: callook answers nothing, offline databases are absent."""
+    monkeypatch.setattr(lookups, "callook_lookup_grid", lambda c: None)
+    monkeypatch.setattr(lookups, "fcc_lookup_grid", lambda c: None)
+    monkeypatch.setattr(lookups, "ca_lookup_grid", lambda c: None)
+
+
+def test_resolve_prefers_hamqth(offline_only):
+    assert lookups.resolve_grid("K1ABC", FakeHamQTH("FN42")) == ("FN42", "HamQTH")
+
+
+def test_resolve_falls_through_when_hamqth_fails(offline_only, monkeypatch):
+    monkeypatch.setattr(lookups, "callook_lookup_grid", lambda c: "EN82")
+    msgs = []
+    grid = lookups.resolve_grid("K1ABC", FakeHamQTH(fail=True), log=lambda m, **k: msgs.append(m))
+    assert grid == ("EN82", "callook")
+    assert any("HamQTH error" in m for m in msgs)
+
+
+def test_resolve_reaches_canada_last(offline_only, monkeypatch):
+    monkeypatch.setattr(lookups, "ca_lookup_grid", lambda c: "FN03")
+    assert lookups.resolve_grid("VE3ABC", None) == ("FN03", "Canada offline")
+
+
+def test_resolve_nothing_found(offline_only):
+    assert lookups.resolve_grid("ZZ9ZZZ", FakeHamQTH(None)) == (None, None)
+
+
+def test_resolve_works_without_hamqth_client(offline_only, monkeypatch):
+    monkeypatch.setattr(lookups, "fcc_lookup_grid", lambda c: "EN82")
+    assert lookups.resolve_grid("KE8SWO", None) == ("EN82", "FCC offline")
+
+
+def test_grid_cache_hit_and_miss_ttls(monkeypatch):
+    cache = lookups.GridCache()
+    cache.put("K1ABC", "FN42")
+    cache.put("K2DEF", None)
+    assert cache.get("k1abc") == (True, "FN42")
+    assert cache.get("K2DEF") == (True, None)
+    assert cache.get("K3GHI") == (False, None)
+    monkeypatch.setattr(lookups, "HAMQTH_FAIL_TTL", -1)
+    assert cache.get("K2DEF") == (False, None)
