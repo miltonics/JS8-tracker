@@ -1788,6 +1788,10 @@ def api_config_get() -> dict:
     }
 
 
+# Vendored Leaflet and D3 (no CDN needed, works offline)
+app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+
+
 @app.get("/")
 def root():
     return FileResponse("js8_tracker_ui.html")

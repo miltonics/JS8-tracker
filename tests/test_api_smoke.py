@@ -49,3 +49,23 @@ def test_status_counts_stored_events(client):
 
 def test_prune_runs_on_fresh_database(backend_module, temp_db):
     assert backend_module.prune_db() == 0
+
+
+STATIC_FILES = [
+    "/static/vendor/leaflet/leaflet.js",
+    "/static/vendor/leaflet/leaflet.css",
+    "/static/vendor/leaflet/images/marker-icon.png",
+    "/static/vendor/d3/d3.min.js",
+]
+
+
+@pytest.mark.parametrize("path", STATIC_FILES)
+def test_vendored_assets_are_served(client, path):
+    assert client.get(path).status_code == 200, path
+
+
+def test_ui_has_no_cdn_dependencies(client):
+    html = client.get("/").text
+    assert "cdnjs.cloudflare.com" not in html
+    assert "/static/vendor/leaflet/leaflet.js" in html
+    assert "/static/vendor/d3/d3.min.js" in html
