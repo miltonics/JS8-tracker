@@ -250,3 +250,68 @@ def advance_schedule(cur: sqlite3.Cursor, sid: int, now: datetime, sent: bool) -
         due += step
     cur.execute("UPDATE tx_schedule SET next_due = ?, last_sent_at = COALESCE(?, last_sent_at) WHERE id = ?",
                 (due.isoformat(), now.isoformat() if sent else None, sid))
+
+
+# ---- resend requests (AGN?) -------------------------------------------------------
+
+OFFSET_MATCH_HZ = 10                    # same audio offset = same transmitting station, usually
+OFFSET_MATCH_WINDOW = timedelta(minutes=10)
+
+
+def agn_plan(cur: sqlite3.Cursor, event_id: str, my_call: Optional[str]) -> dict:
+    """Who to ask to repeat a partial message, and what could go wrong.
+
+    'CALL AGN?' makes CALL's JS8Call send its last transmission again. The
+    sender is known unless the first frame (which carries it) was lost; then
+    the station last heard on the same audio offset is offered as 'likely'.
+    """
+    row = cur.execute(
+        "SELECT id, timestamp, source_station, band, offset_hz, missing_parts FROM events WHERE id = ?",
+        (event_id,),
+    ).fetchone()
+    if not row:
+        raise TxError("that message is no longer stored")
+    _, ts, sender, band, offset, missing = row
+    if not missing:
+        raise TxError("that message arrived complete; nothing to ask for")
+    when = datetime.fromisoformat(ts)
+    likely = False
+    if not sender and offset is not None:
+        best = None
+        for call, t, off in cur.execute("""
+            SELECT source_station, timestamp, offset_hz FROM events
+            WHERE source_station IS NOT NULL AND source_station != COALESCE(?, '')
+              AND offset_hz IS NOT NULL AND ABS(offset_hz - ?) <= ?
+              AND (? IS NULL OR band = ?) AND timestamp BETWEEN ? AND ? AND id != ?
+        """, (my_call, offset, OFFSET_MATCH_HZ, band, band,
+              (when - OFFSET_MATCH_WINDOW).isoformat(), (when + OFFSET_MATCH_WINDOW).isoformat(), event_id)):
+            gap = abs((datetime.fromisoformat(t) - when).total_seconds())
+            if best is None or gap < best[0]:
+                best = (gap, call)
+        if best:
+            sender, likely = best[1], True
+    if not sender:
+        raise TxError("sender unknown: the first frame (which carries the callsign) was lost, "
+                      "and no station was heard on that audio offset around then")
+    if my_call and sender == my_call:
+        raise TxError("that partial message is your own transmission")
+
+    warnings = []
+    if likely:
+        warnings.append(f"Sender not received; {sender} was heard on the same audio offset ({offset} Hz) "
+                        "around then, so it is probably theirs.")
+    later = cur.execute(
+        "SELECT COUNT(*) FROM events WHERE source_station = ? AND timestamp > ? AND id != ?",
+        (sender, ts, event_id),
+    ).fetchone()[0]
+    if later:
+        warnings.append(f"{sender} has sent {later} message{'s' if later != 1 else ''} since. "
+                        "AGN? repeats their latest transmission, which may not be this one.")
+    asked = cur.execute(
+        "SELECT sent_at FROM tx_log WHERE source = ? AND result = 'sent' ORDER BY id DESC LIMIT 1",
+        (f"agn:{event_id}",),
+    ).fetchone()
+    if asked:
+        mins = max(0, round((datetime.now(timezone.utc) - datetime.fromisoformat(asked[0])).total_seconds() / 60))
+        warnings.append(f"You already asked for this one {mins} min ago.")
+    return {"text": f"{sender} AGN?", "call": sender, "likely": likely, "warnings": warnings}

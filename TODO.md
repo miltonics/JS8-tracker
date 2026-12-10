@@ -21,7 +21,7 @@ Match their on-air formats for compatibility; write our own code.
 ## Later: transmit, through the JS8Call API
 
 - [x] 9. Report composer: forms, preview, confirm-every-TX (server-side single-use token for the exact text), schedules that ask when due, TX log with keyed, link test (v0.7.0)
-- [ ] 10. One-click resend request for incomplete messages
+- [x] 10. One-click resend request: AGN? on partial events, likely sender by audio offset, warnings for newer traffic / already asked (v0.7.1)
 - [ ] 11. Net switcher that changes frequency: QSY on a UTC schedule, per-net speed and heartbeat
 - [ ] 12. Store-and-forward inbox: For me / Holding / Posted
 

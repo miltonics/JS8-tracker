@@ -1479,6 +1479,11 @@ table.prop-table td.now { background: var(--bg2); }
 }
 .ev-tac-badge.emerg { background: var(--red-dim); color: #ff8090; }
 .ev-tac-badge.urgent { background: var(--amber-dim); color: var(--amber); }
+.ev-agn-btn {
+  font-family: var(--mono); font-size: var(--fs-xs); margin-left: 4px; padding: 0 5px; cursor: pointer;
+  background: transparent; color: var(--amber, #e0a030); border: 1px solid var(--amber, #e0a030); border-radius: 2px;
+}
+.ev-agn-btn:hover { background: rgba(224,160,48,0.18); }
 .ev-partial-badge {
   display: inline-block;
   font-family: var(--mono);
@@ -2537,7 +2542,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.7.0";
+const UI_VERSION = "0.7.1";
 let _replayNow = null;
 
 function _nowMs() {
@@ -3290,6 +3295,24 @@ function partialBadge(e) {
   return `<span class="ev-partial-badge" title="Incomplete message: ${escHtml(label)} not received">partial</span>`;
 }
 
+// One-click resend request on a partial message (live only). It opens the
+// usual confirm dialog; nothing is sent from here.
+function agnButton(e) {
+  if (!isPartial(e) || _replayNow || !e.id) return '';
+  return `<button class="ev-agn-btn" onclick="event.stopPropagation();requestAgn('${escHtml(e.id)}')"
+    title="Ask the sender to repeat (sends CALL AGN?, after you confirm)">AGN?</button>`;
+}
+
+async function requestAgn(eventId) {
+  try {
+    const r = await fetch(`${API}/api/tx/prepare`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agn_event_id: eventId }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Cannot ask for a repeat'); return; }
+    openTxModal(j, null);
+  } catch (e) { alert('Could not reach the tracker'); }
+}
+
 function eventMatchesFilter(e) {
   if (eventTypeFilter === 'all') return true;
   if (eventTypeFilter === 'tactical') return !!(e.tactical_type || (e.priority && e.priority !== 'normal'));
@@ -3322,7 +3345,7 @@ function renderEvents() {
 
     return `<div class="event-row ${isSelEvt ? 'event-row-selected' : ''}" style="cursor:pointer;" onclick="selectEvent('${escHtml(e.source_station||'')}','${escHtml(e.target_station||e.group_name||'')}')">
       <span class="event-time">${fmtTime(e.timestamp)}</span>
-      <span class="event-type-badge type-${escHtml(e.event_type)}">${fmtEventType(e.event_type)}</span>${tacBadge}${partialBadge(e)}
+      <span class="event-type-badge type-${escHtml(e.event_type)}">${fmtEventType(e.event_type)}</span>${tacBadge}${partialBadge(e)}${agnButton(e)}
       ${srcHtml}${dstHtml}${grpHtml}${snrHtml}
       <span class="event-raw">${escHtml(e.raw_text)}</span>
     </div>`;
@@ -4459,14 +4482,16 @@ async function reviewTx() {
 
 function openTxModal(j, scheduleId, label) {
   _txPending = { token: j.token, expires_at: j.expires_at, scheduleId };
+  const isAgn = (j.source || '').startsWith('agn:');
   document.getElementById('txm-title').textContent = scheduleId
-    ? `Scheduled report due${label ? ': ' + label : ''}. Transmit?` : 'Transmit this report?';
+    ? `Scheduled report due${label ? ': ' + label : ''}. Transmit?`
+    : isAgn ? `Ask ${j.call}${j.likely ? ' (likely sender)' : ''} to repeat?` : 'Transmit this report?';
   document.getElementById('txm-onair').textContent = j.on_air;
   document.getElementById('txm-meta').textContent = _txEstText(j);
-  const warns = [];
+  const warns = [...(j.warnings || [])];
   if (j.link.state !== 'ok') warns.push(_txLinkText(j.link)[0]);
   if (!j.band) warns.push('Band unknown: check JS8Call is on the frequency you want.');
-  document.getElementById('txm-warn').textContent = warns.join(' ');
+  document.getElementById('txm-warn').innerHTML = warns.map(escHtml).join('<br>');
   document.getElementById('txm-err').textContent = '';
   document.getElementById('txm-skip').style.display = scheduleId ? '' : 'none';
   ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = false);

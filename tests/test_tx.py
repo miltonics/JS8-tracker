@@ -210,3 +210,45 @@ def test_link_probe(client, fake_js8, backend_module):
 def test_link_probe_without_js8call(client, backend_module, monkeypatch):
     monkeypatch.setattr(backend_module, "_js8_api_peer", {"addr": None, "at": None})
     assert client.post("/api/tx/link-test").json()["ok"] is False
+
+
+# ---- AGN? resend requests -------------------------------------------------------
+
+def _ev(backend_module, n, raw, src, minutes, missing="", offset=None, band="40m"):
+    from models import ParsedEvent
+    backend_module.store_event(ParsedEvent(
+        id=f"a{n}", timestamp=(datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(),
+        raw_text=raw, event_type="directed_message", source_station=src, target_station=None, group_name=None,
+        snr=None, hearing_layer="direct", confidence="high", grid_in_text=None, parser_note=None, band=band,
+        missing_parts=missing, offset_hz=offset))
+
+
+def test_agn_known_sender(client, fake_js8, backend_module):
+    _ev(backend_module, 1, "WR4ITH: KE8SWO MSG THE BRIDGE ON RT 9 IS", "WR4ITH", 5, missing="end", offset=1500)
+    p = client.post("/api/tx/prepare", json={"agn_event_id": "a1"}).json()
+    assert p["text"] == "WR4ITH AGN?" and p["call"] == "WR4ITH" and not p["likely"] and p["warnings"] == []
+    assert p["on_air"] == "KE8SWO: WR4ITH AGN?"
+    client.post("/api/tx/send", json={"token": p["token"]})
+    assert json.loads(fake_js8.recvfrom(65535)[0])["value"] == "WR4ITH AGN?"
+    again = client.post("/api/tx/prepare", json={"agn_event_id": "a1"}).json()
+    assert any("already asked" in w for w in again["warnings"])
+
+
+def test_agn_likely_sender_from_offset_and_newer_traffic_warning(client, backend_module):
+    _ev(backend_module, 1, "K9DGY: @HB HEARTBEAT EN61", "K9DGY", 8, offset=1205)
+    _ev(backend_module, 2, "N7RBP: @HB HEARTBEAT DN31", "N7RBP", 6, offset=1800)      # other offset
+    _ev(backend_module, 3, "ROAD CLOSED AT THE RIVER", None, 6, missing="start", offset=1198)
+    _ev(backend_module, 4, "K9DGY: @HB HEARTBEAT EN61", "K9DGY", 2, offset=1204)       # later traffic
+    p = client.post("/api/tx/prepare", json={"agn_event_id": "a3"}).json()
+    assert p["text"] == "K9DGY AGN?" and p["likely"]
+    assert any("same audio offset" in w for w in p["warnings"])
+    assert any("sent 1 message since" in w for w in p["warnings"])
+
+
+def test_agn_refusals(client, backend_module):
+    _ev(backend_module, 1, "COMPLETE MESSAGE", "WR4ITH", 3, missing="")
+    _ev(backend_module, 2, "LOST HEADER TEXT", None, 3, missing="start", offset=900)
+    _ev(backend_module, 3, "KE8SWO: @TEAM MY OWN", "KE8SWO", 3, missing="end", offset=1000)
+    for eid, why in (("a1", "complete"), ("a2", "sender unknown"), ("a3", "your own"), ("nope", "no longer")):
+        r = client.post("/api/tx/prepare", json={"agn_event_id": eid})
+        assert r.status_code == 422 and why in r.json()["detail"], eid

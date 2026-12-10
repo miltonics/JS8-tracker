@@ -73,6 +73,8 @@ class ParsedEvent:
     # SNR at which this station decoded the message (JS8Call API), not a
     # reported SNR from the text. None on older rows and the 2237 path.
     rx_snr: Optional[int] = None
+    # Audio offset (Hz) the message was decoded at; reassembled API messages only
+    offset_hz: Optional[int] = None
     tactical_type: Optional[str] = None
     priority: str = "normal"
 

@@ -104,7 +104,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.7.0"
+BUILD_TAG = "js8-tracker-0.7.1"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -737,6 +737,7 @@ def _store_assembled(msg: AssembledMessage, dial: Optional[int]) -> None:
         return
     event.missing_parts = msg.missing_parts
     event.rx_snr = msg.rx_snr
+    event.offset_hz = round(msg.offset) if msg.offset is not None else None
     if "start" in msg.missing:
         # The routing header was in the lost first frame, so any callsign the
         # classifier picked out of the middle of the text is a guess.
@@ -2221,6 +2222,7 @@ class TxPrepareIn(BaseModel):
     report_type: Optional[str] = None
     values: dict = {}
     schedule_id: Optional[int] = None
+    agn_event_id: Optional[str] = None     # ask the sender of this partial message to repeat
 
 
 class TxSendIn(BaseModel):
@@ -2290,8 +2292,18 @@ def api_tx_prepare(body: TxPrepareIn) -> dict:
     """Final text plus a single-use confirm token (2 minutes). Sends nothing."""
     now = datetime.now(timezone.utc)
     source = "composer"
+    extra: dict = {"warnings": []}
     try:
-        if body.schedule_id is not None:
+        if body.agn_event_id:
+            con = db.connect()
+            try:
+                plan = tx.agn_plan(con.cursor(), body.agn_event_id, _tx_context()[0])
+            finally:
+                con.close()
+            text = plan["text"]
+            source = f"agn:{body.agn_event_id}"
+            extra = plan
+        elif body.schedule_id is not None:
             con = db.connect()
             try:
                 row = con.execute(
@@ -2309,7 +2321,7 @@ def api_tx_prepare(body: TxPrepareIn) -> dict:
     except tx.TxError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     token, exp = tx_pending.add(text, now, source)
-    return {"token": token, "expires_at": exp.isoformat(), "source": source, **_tx_preview(text)}
+    return {"token": token, "expires_at": exp.isoformat(), "source": source, **extra, **_tx_preview(text)}
 
 
 @app.post("/api/tx/send")
