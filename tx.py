@@ -317,3 +317,46 @@ def agn_plan(cur: sqlite3.Cursor, event_id: str, my_call: Optional[str]) -> dict
         mins = max(0, round((datetime.now(timezone.utc) - datetime.fromisoformat(asked[0])).total_seconds() / 60))
         warnings.append(f"You already asked for this one {mins} min ago.")
     return {"text": f"{sender} AGN?", "call": sender, "likely": likely, "warnings": warnings}
+
+
+# ---- SNR: ask a station how it hears us, or tell it how we hear it ----
+
+def format_snr(snr: int) -> str:
+    """JS8Call's own form: sign and two digits, '+05', '-12'."""
+    return f"{int(snr):+03d}"
+
+
+def snr_plan(cur, call: str, kind: str, now: datetime, my_call: str = "") -> dict:
+    """kind 'ask': 'CALL SNR?' (JS8Call there answers automatically).
+    kind 'tell': 'CALL SNR -12' from the last decode we heard from that station."""
+    call = (call or "").strip().upper()
+    if not looks_like_callsign(call):
+        raise TxError(f"'{call}' is not a callsign" + (" (SNR goes to one station, not a group)" if call.startswith("@") else ""))
+    if my_call and call == my_call.upper():
+        raise TxError("that is your own callsign")
+    cur.execute("""SELECT rx_snr, timestamp FROM events
+                   WHERE source_station = ? AND rx_snr IS NOT NULL
+                   ORDER BY timestamp DESC LIMIT 1""", (call,))
+    row = cur.fetchone()
+    heard = {"snr": row[0], "at": row[1]} if row else None
+    warnings = []
+    age_min = None
+    if heard:
+        try:
+            age_min = (now - datetime.fromisoformat(heard["at"])).total_seconds() / 60
+        except (TypeError, ValueError):
+            pass
+    if kind == "ask":
+        text = f"{call} SNR?"
+        if heard is None:
+            warnings.append(f"You have not decoded {call}; they may not hear you either.")
+    elif kind == "tell":
+        if heard is None:
+            raise TxError(f"no decode from {call} with an SNR to report")
+        text = f"{call} SNR {format_snr(heard['snr'])}"
+        if age_min is not None and age_min > 30:
+            warnings.append(f"That SNR is from {int(age_min)} min ago; conditions may have changed.")
+    else:
+        raise TxError("kind must be 'ask' or 'tell'")
+    return {"text": text, "heard": heard, "age_min": round(age_min) if age_min is not None else None,
+            "warnings": warnings}

@@ -252,3 +252,32 @@ def test_agn_refusals(client, backend_module):
     for eid, why in (("a1", "complete"), ("a2", "sender unknown"), ("a3", "your own"), ("nope", "no longer")):
         r = client.post("/api/tx/prepare", json={"agn_event_id": eid})
         assert r.status_code == 422 and why in r.json()["detail"], eid
+
+
+def test_format_snr():
+    assert [tx.format_snr(n) for n in (5, -12, 0, 23)] == ["+05", "-12", "+00", "+23"]
+
+
+def test_snr_ask_and_tell(client, fake_js8, backend_module):
+    _ev(backend_module, 1, "WR4ITH: @HB HEARTBEAT EN82", "WR4ITH", 50)
+    _ev(backend_module, 2, "WR4ITH: KE8SWO HELLO", "WR4ITH", 3)
+    with backend_module.db.connect() as con:          # latest decode decides the SNR
+        con.execute("UPDATE events SET rx_snr = -7 WHERE id = 'a1'")
+        con.execute("UPDATE events SET rx_snr = 4 WHERE id = 'a2'")
+    p = client.post("/api/tx/prepare", json={"to": "wr4ith", "snr": "tell"}).json()
+    assert p["text"] == "WR4ITH SNR +04" and p["warnings"] == [] and p["source"] == "snr-tell:WR4ITH"
+    client.post("/api/tx/send", json={"token": p["token"]})
+    assert json.loads(fake_js8.recvfrom(65535)[0])["value"] == "WR4ITH SNR +04"
+    a = client.post("/api/tx/prepare", json={"to": "WR4ITH", "snr": "ask"}).json()
+    assert a["text"] == "WR4ITH SNR?" and a["warnings"] == []
+    recent = client.get("/api/tx/snr-recent").json()["items"]
+    assert recent == [{"call": "WR4ITH", "snr": 4, "at": recent[0]["at"]}]
+
+
+def test_snr_refusals_and_warnings(client):
+    a = client.post("/api/tx/prepare", json={"to": "K9DGY", "snr": "ask"}).json()
+    assert a["text"] == "K9DGY SNR?" and any("not decoded" in w for w in a["warnings"])
+    for to, kind, why in (("K9DGY", "tell", "no decode"), ("@TEAM", "ask", "not a group"),
+                          ("KE8SWO", "ask", "your own"), ("NOPE", "ask", "not a callsign")):
+        r = client.post("/api/tx/prepare", json={"to": to, "snr": kind})
+        assert r.status_code == 422 and why in r.json()["detail"], to

@@ -317,6 +317,13 @@ button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 #map a.leaflet-control, #map .leaflet-control a, #map .leaflet-bar a { cursor: pointer; }
 
+/* SNR quick picks on the Send tab */
+.snr-recent { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.snr-chip { font-family: var(--mono); font-size: var(--fs-sm); padding: 1px 6px; border: 1px solid var(--border);
+            border-radius: 3px; cursor: pointer; color: var(--text); background: var(--bg3); }
+.snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
+.snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
+
 /* Map report toggle and markers */
 .map-reports-btn {
   font-size: 15px; line-height: 26px; text-align: center; display: block;
@@ -1916,6 +1923,15 @@ table.prop-table td.now { background: var(--bg2); }
         <button class="tac-btn" style="margin-left:auto;" onclick="testTxLink()" title="Ask JS8Call for its callsign. Read-only: nothing is transmitted.">Test link</button>
       </div>
       <div id="tx-body" style="flex:1;overflow-y:auto;padding:6px 8px;">
+        <div class="tac-section-hdr" style="margin-top:0;"><span>SNR</span><span class="tac-meta" id="snr-heard-note"></span></div>
+        <div class="tx-row">
+          <input class="tac-input" id="snr-to" list="snr-dest-list" placeholder="Callsign" style="width:110px;text-transform:uppercase;" oninput="snrToChanged()">
+          <datalist id="snr-dest-list"></datalist>
+          <button class="tac-btn tx-go" onclick="prepareSnr('ask')" title="Sends CALL SNR? (after you confirm). Their JS8Call answers with how it hears you.">SNR?…</button>
+          <button class="tac-btn tx-go" onclick="prepareSnr('tell')" title="Sends CALL SNR ±NN using your last decode of them (after you confirm)">Send their SNR…</button>
+        </div>
+        <div id="snr-recent" class="snr-recent"></div>
+        <div class="tac-section-hdr"><span>Report</span><span></span></div>
         <div class="tx-row">
           <label class="tx-lbl">To</label>
           <input class="tac-input" id="tx-to" list="tx-dest-list" placeholder="@TEAM or callsign" style="width:110px;text-transform:uppercase;" oninput="txChanged()">
@@ -2609,7 +2625,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.8.0";
+const UI_VERSION = "0.8.1";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4353,6 +4369,7 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'send')    await loadTxTab();
     if (forceAll || _tacTab === 'qsy')     await fetchNets();
     await fetchMail();
+    if (forceAll || _tacTab === 'send') await fetchSnrRecent();
   } catch (e) {}
 }
 
@@ -4592,7 +4609,10 @@ function openTxModal(j, scheduleId, label, due) {
   const isAgn = (j.source || '').startsWith('agn:');
   document.getElementById('txm-title').textContent = scheduleId
     ? `Scheduled report due${label ? ': ' + label : ''}. Transmit?`
-    : isAgn ? `Ask ${j.call}${j.likely ? ' (likely sender)' : ''} to repeat?` : 'Transmit this report?';
+    : isAgn ? `Ask ${j.call}${j.likely ? ' (likely sender)' : ''} to repeat?`
+    : (j.source || '').startsWith('snr-ask:') ? `Ask ${j.on_air.split(' ')[1]} for your SNR?`
+    : (j.source || '').startsWith('snr-tell:') ? `Send ${j.on_air.split(' ')[1]} their SNR?`
+    : (j.source || '').startsWith('query:') ? 'Check for messages?' : 'Transmit this report?';
   document.getElementById('txm-onair').textContent = j.on_air;
   document.getElementById('txm-meta').textContent = _txEstText(j);
   const warns = [...(j.warnings || [])];
@@ -4709,6 +4729,50 @@ async function fetchTxLog() {
     return `<div class="tx-item"><div class="mono">${escHtml(t.text)}</div>
       <div class="tac-meta">${fmtAge(t.sent_at)} · ${state}${t.source !== 'composer' ? ' · ' + escHtml(t.source) : ''}</div></div>`;
   }).join('') : '<div class="tac-meta" style="padding:4px 0;">Nothing yet</div>';
+}
+
+// ── SNR quick row (Send tab) ──────────────────────────────
+let _snrRecent = [];
+
+async function fetchSnrRecent() {
+  try {
+    const r = await fetch(`${API}/api/tx/snr-recent?minutes=60`);
+    if (!r.ok) return;
+    _snrRecent = (await r.json()).items;
+  } catch (e) { return; }
+  renderSnrRecent();
+}
+
+function renderSnrRecent() {
+  const sel = (document.getElementById('snr-to').value || '').trim().toUpperCase();
+  document.getElementById('snr-dest-list').innerHTML = _snrRecent.map(s => `<option value="${escHtml(s.call)}">`).join('');
+  document.getElementById('snr-recent').innerHTML = _snrRecent.length
+    ? _snrRecent.slice(0, 16).map(s => `<span class="snr-chip ${s.call === sel ? 'sel' : ''}" title="Last decoded ${fmtAge(s.at)}"
+        onclick="pickSnr('${escHtml(s.call)}')">${escHtml(s.call)}<span class="snr-v">${s.snr > 0 ? '+' : ''}${s.snr}</span></span>`).join('')
+    : '<span class="tac-meta">No stations decoded in the last hour</span>';
+  snrToChanged(true);
+}
+
+function pickSnr(call) { document.getElementById('snr-to').value = call; renderSnrRecent(); }
+
+function snrToChanged(noRedraw) {
+  const call = (document.getElementById('snr-to').value || '').trim().toUpperCase();
+  const s = _snrRecent.find(x => x.call === call);
+  document.getElementById('snr-heard-note').textContent = !call ? 'click a station heard in the last hour'
+    : s ? `you hear ${call} at ${s.snr > 0 ? '+' : ''}${s.snr} dB, ${fmtAge(s.at)}` : `not decoded in the last hour`;
+  if (!noRedraw) document.querySelectorAll('#snr-recent .snr-chip').forEach(c => c.classList.toggle('sel', c.firstChild.textContent === call));
+}
+
+async function prepareSnr(kind) {
+  const to = (document.getElementById('snr-to').value || '').trim().toUpperCase();
+  if (!to) { alert('Pick or type a callsign first'); return; }
+  try {
+    const r = await fetch(`${API}/api/tx/prepare`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, snr: kind }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Cannot prepare'); return; }
+    openTxModal(j, null);
+  } catch (e) { alert('Could not reach the tracker'); }
 }
 
 // ── MAIL: JS8Call inbox (For me / Holding / Posted) ───────

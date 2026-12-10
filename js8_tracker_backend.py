@@ -106,7 +106,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.8.0"
+BUILD_TAG = "js8-tracker-0.8.1"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -2244,6 +2244,7 @@ class TxPrepareIn(BaseModel):
     values: dict = {}
     schedule_id: Optional[int] = None
     agn_event_id: Optional[str] = None     # ask the sender of this partial message to repeat
+    snr: Optional[Literal["ask", "tell"]] = None   # with `to`: CALL SNR? / CALL SNR -12
 
 
 class TxSendIn(BaseModel):
@@ -2308,6 +2309,24 @@ def api_tx_encode(body: TxReportIn) -> dict:
     return _tx_preview(text)
 
 
+@app.get("/api/tx/snr-recent")
+def api_tx_snr_recent(minutes: int = Query(default=60, ge=5, le=1440)) -> dict:
+    """Stations decoded lately with their latest SNR, newest first, for the SNR quick row."""
+    since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    con = db.connect()
+    try:
+        rows = con.execute("""
+            SELECT e.source_station, e.rx_snr, e.timestamp FROM events e
+            JOIN (SELECT source_station s, MAX(timestamp) t FROM events
+                  WHERE rx_snr IS NOT NULL AND source_station IS NOT NULL AND timestamp >= ?
+                  GROUP BY source_station) last ON e.source_station = last.s AND e.timestamp = last.t
+            ORDER BY e.timestamp DESC LIMIT 40""", (since,)).fetchall()
+    finally:
+        con.close()
+    me = _tx_context()[0]
+    return {"items": [{"call": c, "snr": n, "at": t} for c, n, t in rows if c != me]}
+
+
 @app.post("/api/tx/prepare")
 def api_tx_prepare(body: TxPrepareIn) -> dict:
     """Final text plus a single-use confirm token (2 minutes). Sends nothing."""
@@ -2315,7 +2334,16 @@ def api_tx_prepare(body: TxPrepareIn) -> dict:
     source = "composer"
     extra: dict = {"warnings": []}
     try:
-        if body.agn_event_id:
+        if body.snr:
+            con = db.connect()
+            try:
+                plan = tx.snr_plan(con.cursor(), body.to or "", body.snr, now, _tx_context()[0])
+            finally:
+                con.close()
+            text = plan["text"]
+            source = f"snr-{body.snr}:{text.split()[0]}"
+            extra = plan
+        elif body.agn_event_id:
             con = db.connect()
             try:
                 plan = tx.agn_plan(con.cursor(), body.agn_event_id, _tx_context()[0])
