@@ -50,6 +50,8 @@ from models import (
 )
 from digest_export import format_digest
 from relay_finder import Hear, HearingGraph, find_relays
+import geo
+import spaceweather
 from parsing import (
     JS8_BAND_MAP,
     canonical_call,
@@ -100,7 +102,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.6.2"
+BUILD_TAG = "js8-tracker-0.6.3"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -2151,6 +2153,96 @@ def api_tactical_inbox(
     }
 
 
+# ---- Propagation: solar numbers, band guide, what we hear ----
+
+SPACE_WEATHER_REFRESH_MIN = 30
+_sw_last_fetch: dict = {"at": None, "ok": None}
+
+
+def _http_get_text(url: str) -> str:
+    r = requests.get(url, timeout=15, headers={"User-Agent": "js8-tracker"})
+    r.raise_for_status()
+    return r.text
+
+
+def refresh_space_weather() -> dict:
+    con = db.connect()
+    try:
+        got = spaceweather.fetch_noaa(con.cursor(), _http_get_text)
+        con.commit()
+    finally:
+        con.close()
+    was_ok = _sw_last_fetch["ok"]
+    _sw_last_fetch.update(at=datetime.now(timezone.utc).isoformat(), ok=got["ok"])
+    if got["ok"] != was_ok:   # log changes only, not every offline retry
+        print(f"[js8-tracker] space weather: {'NOAA fetched' if got['ok'] else 'NOAA unreachable, using saved numbers'}",
+              flush=True)
+    return got
+
+
+def _space_weather_worker() -> None:
+    time.sleep(8)
+    while True:
+        try:
+            refresh_space_weather()
+        except Exception as exc:
+            print(f"[js8-tracker] space weather worker: {exc}", flush=True)
+        time.sleep(SPACE_WEATHER_REFRESH_MIN * 60)
+
+
+class ManualSpaceWeather(BaseModel):
+    sfi: Optional[float] = None
+    k: Optional[float] = None
+
+
+@app.get("/api/propagation")
+def api_propagation(minutes: int = Query(default=60, ge=5, le=1440)) -> dict:
+    with STATUS_LOCK:
+        my_call = STATUS.get("my_call") or MYCALL
+        my_grid = STATUS.get("my_grid") or None
+    now = datetime.now(timezone.utc)
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        sw = spaceweather.current(cur, now)
+        ahead = spaceweather.outlook(cur, now)
+        heard = spaceweather.heard_here(cur, my_call, my_grid, minutes, now)
+    finally:
+        con.close()
+    me = geo.grid_to_latlon(my_grid) if my_grid else None
+    sun = spaceweather.sun_times(me[0], me[1], now) if me else None
+    return {
+        "space_weather": sw,
+        "outlook": ahead,
+        "band_guide": spaceweather.band_guide(sw.get("sfi"), sw.get("k")),
+        "sun": sun,
+        "my_grid": my_grid,
+        "heard": heard,
+        "heard_minutes": minutes,
+        "last_fetch": dict(_sw_last_fetch),
+    }
+
+
+@app.post("/api/propagation/manual")
+def api_propagation_manual(body: ManualSpaceWeather) -> dict:
+    if body.sfi is None and body.k is None:
+        raise HTTPException(status_code=422, detail="give a solar flux, a K index, or both")
+    con = db.connect()
+    try:
+        spaceweather.record(con.cursor(), body.sfi, body.k, None, "manual", datetime.now(timezone.utc))
+        con.commit()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    finally:
+        con.close()
+    return {"ok": True}
+
+
+@app.post("/api/propagation/refresh")
+def api_propagation_refresh() -> dict:
+    return refresh_space_weather()
+
+
 @app.get("/api/map/reports")
 def api_map_reports(
     minutes: int = Query(default=360, ge=1, le=43200),
@@ -2395,6 +2487,7 @@ if __name__ == "__main__":
     print(f"[js8-tracker] UDP forward enabled: {FORWARD_UDP_ENABLED}", flush=True)
 
     threading.Thread(target=_assembler_expiry_worker, daemon=True, name="assembler-expiry").start()
+    threading.Thread(target=_space_weather_worker, daemon=True, name="space-weather").start()
     api_thread = threading.Thread(target=js8call_api_listener, daemon=True, name="js8call-api")
     api_thread.start()
 

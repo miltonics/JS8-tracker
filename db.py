@@ -25,6 +25,7 @@ from models import (
 )
 import geo
 import holding
+import spaceweather
 from parsing import canonical_call
 from tactical_parser import extract_tactical
 
@@ -285,6 +286,8 @@ def init_db() -> None:
         if added_location:
             _backfill_reports(cur)
 
+        spaceweather.init_schema(cur)
+
         con.commit()
     finally:
         con.close()
@@ -351,6 +354,7 @@ def prune_db() -> int:
 
         held_cutoff = (now - timedelta(days=DB_PRUNE_HELD_DAYS)).isoformat()
         total_deleted += holding.prune(cur, held_cutoff)
+        spaceweather.prune(cur)
 
         # Cascade: remove grids for stations that no longer exist
         cur.execute(

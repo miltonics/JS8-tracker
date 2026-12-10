@@ -1269,6 +1269,17 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 .relay-ok { color: var(--green); font-family: var(--mono); }
 .relay-assumed { color: var(--amber); font-family: var(--mono); }
 .relay-none { color: var(--text-dim); }
+.prop-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px 8px; }
+.prop-num { background: var(--bg2); border: 1px solid var(--border); padding: 4px 6px; text-align: center; }
+.prop-num .v { font-family: var(--mono); font-size: var(--fs-xl); color: var(--text); }
+.prop-num .l { font-size: var(--fs-xs); color: var(--text-mute); letter-spacing: 0.08em; }
+.prop-note { padding: 2px 8px 6px; font-size: var(--fs-xs); color: var(--text-mute); font-family: var(--mono); }
+.prop-note.warn { color: var(--amber); }
+table.prop-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: var(--fs-sm); }
+table.prop-table th { text-align: left; color: var(--text-mute); font-weight: normal; font-size: var(--fs-xs); padding: 2px 8px; }
+table.prop-table td { padding: 2px 8px; border-top: 1px solid var(--border); }
+table.prop-table td.now { background: var(--bg2); }
+.cond-good { color: var(--green); } .cond-fair { color: var(--amber); } .cond-poor { color: var(--text-mute); }
 .held-card { padding: 6px 8px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
 .held-card.for-me { border-left-color: var(--amber); background: rgba(240,160,32,0.06); }
 .held-card.for-team { border-left-color: var(--cyan); }
@@ -1514,6 +1525,10 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       <div class="stat-block">
         <span class="stat-label">Last RX</span>
         <span class="stat-value" id="s-lastevt">—</span>
+      </div>
+      <div class="stat-block" style="cursor:pointer;" onclick="openPropTab()" title="Solar flux and K index. Click for the propagation panel.">
+        <span class="stat-label">Solar</span>
+        <span class="stat-value" id="s-solar">—</span>
       </div>
     </div>
 
@@ -1778,6 +1793,7 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       <div class="tac-tab"        data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
       <div class="tac-tab"        data-tactab="team"    onclick="switchTacTab('team')">Team</div>
       <div class="tac-tab"        data-tactab="held"    onclick="switchTacTab('held')" title="Messages stations are holding for others (store and forward)">Held</div>
+      <div class="tac-tab"        data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
     </div>
     <div class="tac-view active" id="tac-view-digest">
       <div class="tac-toolbar" id="tac-export-bar">
@@ -1802,6 +1818,18 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
         <span class="tac-meta" id="held-counts" style="margin-left:auto;"></span>
       </div>
       <div id="held-list" style="flex:1;overflow-y:auto;">
+        <div class="empty-state">Loading…</div>
+      </div>
+    </div>
+    <div class="tac-view" id="tac-view-prop">
+      <div class="tac-toolbar">
+        <span class="tac-meta">Set by hand</span>
+        <input class="tac-input" id="prop-sfi" placeholder="SFI" style="width:46px;" onkeydown="if(event.key==='Enter')setManualSolar()">
+        <input class="tac-input" id="prop-k" placeholder="K" style="width:34px;" onkeydown="if(event.key==='Enter')setManualSolar()">
+        <button class="tac-btn" onclick="setManualSolar()" title="Use these numbers until newer ones arrive (NOAA, or a #SWX report heard on air)">Set</button>
+        <button class="tac-btn" id="prop-refresh" style="margin-left:auto;" onclick="refreshSolar()" title="Fetch from NOAA now (needs internet)">Fetch NOAA</button>
+      </div>
+      <div id="prop-body" style="flex:1;overflow-y:auto;">
         <div class="empty-state">Loading…</div>
       </div>
     </div>
@@ -2329,7 +2357,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.6.2";
+const UI_VERSION = "0.6.3";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4051,6 +4079,7 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'nets')    await fetchTacNets();
     await fetchTacTeam();
     if (forceAll || _tacTab === 'held')    await fetchTacHeld();
+    if (forceAll || _tacTab === 'prop')    await fetchProp();
   } catch (e) {}
 }
 
@@ -4108,6 +4137,155 @@ function _updateTacBadge(summary) {
 }
 
 // ── HELD TRAFFIC (overheard store and forward) ───────────
+// ── PROPAGATION (Prop tab + header chip) ──────────────────
+let _propData = null;
+
+async function fetchProp() {
+  try {
+    const r = await fetch(`${API}/api/propagation`);
+    if (!r.ok) return;
+    _propData = await r.json();
+  } catch (e) { return; }
+  renderSolarChip();
+  if (_tacTab === 'prop') renderProp();
+}
+
+function openPropTab() {
+  if (!_settings.panelsVisible.tactical) {
+    _settings.panelsVisible.tactical = true;
+    _applyPanelVisible('tactical', true);
+  }
+  switchTacTab('prop');
+}
+
+function _kClass(k) { return k == null ? '' : (k >= 5 ? 'err' : (k >= 4 ? 'mid' : 'ok')); }
+
+function _swSource(sw) {
+  if (!sw || sw.source === 'none') return 'no numbers yet';
+  if (sw.source === 'noaa') return 'NOAA';
+  if (sw.source === 'manual') return 'set by hand';
+  if (sw.source === 'outlook') return "NOAA 27-day outlook (forecast for today)";
+  if (sw.source.startsWith('relay:')) return '#SWX from ' + sw.source.slice(6);
+  return sw.source;
+}
+
+function _fmtAgeMin(m) {
+  if (m == null) return '';
+  if (m < 60) return `${m} min ago`;
+  if (m < 48 * 60) return `${Math.floor(m / 60)} h ago`;
+  return `${Math.floor(m / 1440)} days ago`;
+}
+
+function renderSolarChip() {
+  const el = document.getElementById('s-solar');
+  const sw = _propData && _propData.space_weather;
+  if (!el || !sw) return;
+  if (sw.sfi == null && sw.k == null) { el.textContent = '—'; el.className = 'stat-value lo'; return; }
+  const k = sw.k != null ? Math.round(sw.k) : null;
+  el.textContent = `${sw.sfi != null ? Math.round(sw.sfi) : '?'}·K${k != null ? k : '?'}`;
+  el.className = 'stat-value ' + (sw.stale ? 'lo' : _kClass(sw.k));
+  el.parentElement.title = `SFI ${sw.sfi ?? '?'}, K ${sw.k ?? '?'}: ${_swSource(sw)}, ${_fmtAgeMin(sw.age_minutes)}. Click for the propagation panel.`;
+}
+
+function _utcHM(iso) { return iso ? new Date(iso).toISOString().slice(11, 16) + 'Z' : '—'; }
+function _localHM(iso) { return iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''; }
+
+function renderProp() {
+  const el = document.getElementById('prop-body');
+  const d = _propData;
+  if (!el || !d) return;
+  const sw = d.space_weather;
+  const num = (v, l, cls = '') => `<div class="prop-num"><div class="v ${cls}">${v ?? '—'}</div><div class="l">${l}</div></div>`;
+  const kTxt = sw.k != null ? (Math.round(sw.k * 10) / 10) : null;
+  let html = `<div class="tac-section-hdr"><span>Solar</span><span>${escHtml(_swSource(sw))}</span></div>
+    <div class="prop-grid">
+      ${num(sw.sfi != null ? Math.round(sw.sfi) : null, 'SFI')}
+      ${num(kTxt, 'K', 'stat-value ' + _kClass(sw.k))}
+      ${num(sw.a != null ? Math.round(sw.a) : null, 'A')}
+      ${num(sw.ssn_est, 'SSN est.')}
+    </div>`;
+  const notes = [];
+  if (sw.source === 'none') notes.push(['warn', 'No solar numbers yet. Connect to the internet once, set them by hand, or wait for a #SWX report on air.']);
+  else notes.push([sw.stale ? 'warn' : '', `Observed ${_fmtAgeMin(sw.age_minutes)}${sw.stale ? ' (old)' : ''}.`]);
+  if (d.last_fetch && d.last_fetch.ok === false) notes.push(['', 'NOAA not reachable; using saved numbers.']);
+  html += notes.map(([c, t]) => `<div class="prop-note ${c}">${escHtml(t)}</div>`).join('');
+
+  // Sun at my grid
+  if (d.sun) {
+    const s = d.sun;
+    html += `<div class="tac-section-hdr"><span>Sun at ${escHtml(d.my_grid || '')}</span><span>${s.is_day ? 'day' : 'night'} · ${s.elevation}°</span></div>
+      <div class="prop-note">Sunrise ${_utcHM(s.next_sunrise)} (${_localHM(s.next_sunrise)} local) · Sunset ${_utcHM(s.next_sunset)} (${_localHM(s.next_sunset)} local)</div>`;
+  } else {
+    html += `<div class="prop-note warn">Own grid unknown: set it in Settings to get sunrise, sunset and distances.</div>`;
+  }
+
+  // Heard here (measured)
+  const heardBands = new Set(d.heard.map(h => h.band));
+  html += `<div class="tac-section-hdr"><span>Heard here, last ${d.heard_minutes} min</span><span>your decodes</span></div>`;
+  if (d.heard.length) {
+    html += `<table class="prop-table"><tr><th>Band</th><th>Stations</th><th>Best SNR</th><th>Farthest</th></tr>` +
+      d.heard.map(h => `<tr><td>${escHtml(h.band)}</td><td>${h.stations}</td>
+        <td>${h.best_snr != null ? (h.best_snr > 0 ? '+' : '') + h.best_snr + ' ' + escHtml(h.best_snr_call || '') : '—'}</td>
+        <td>${h.farthest_km != null ? h.farthest_km.toLocaleString() + ' km ' + escHtml(h.farthest_call || '') : '—'}</td></tr>`).join('') +
+      `</table>`;
+  } else {
+    html += `<div class="prop-note">Nothing decoded in the last ${d.heard_minutes} minutes.</div>`;
+  }
+
+  // Band guide (rule of thumb)
+  if (d.band_guide.length) {
+    const day = d.sun ? d.sun.is_day : null;
+    html += `<div class="tac-section-hdr"><span>Band guide</span><span>rule of thumb from SFI and K</span></div>
+      <table class="prop-table"><tr><th>Band</th><th>Day</th><th>Night</th><th></th></tr>` +
+      d.band_guide.map(b => `<tr><td>${escHtml(b.band)}</td>
+        <td class="cond-${b.day} ${day === true ? 'now' : ''}">${b.day}</td>
+        <td class="cond-${b.night} ${day === false ? 'now' : ''}">${b.night}</td>
+        <td class="tac-meta">${heardBands.has(b.band) ? 'heard now' : ''}</td></tr>`).join('') +
+      `</table>`;
+  }
+
+  // Outlook
+  if (d.outlook.length) {
+    html += `<div class="tac-section-hdr"><span>NOAA outlook</span><span>saved, works offline</span></div>
+      <table class="prop-table"><tr><th>Date</th><th>SFI</th><th>A</th><th>Max Kp</th></tr>` +
+      d.outlook.map(o => `<tr><td>${escHtml(o.date.slice(5))}</td><td>${Math.round(o.sfi)}</td><td>${Math.round(o.a)}</td>
+        <td class="stat-value ${_kClass(o.kp_max)}">${o.kp_max}</td></tr>`).join('') + `</table>`;
+  }
+  el.innerHTML = html;
+}
+
+async function setManualSolar() {
+  const sfi = document.getElementById('prop-sfi').value.trim();
+  const k = document.getElementById('prop-k').value.trim();
+  const body = {};
+  if (sfi) body.sfi = parseFloat(sfi);
+  if (k) body.k = parseFloat(k);
+  const r = await fetch(`${API}/api/propagation/manual`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (!r.ok) {
+    let msg = 'Could not set';
+    try { const j = await r.json(); if (typeof j.detail === 'string') msg = j.detail; } catch (e) {}
+    alert(msg);
+    return;
+  }
+  document.getElementById('prop-sfi').value = '';
+  document.getElementById('prop-k').value = '';
+  fetchProp();
+}
+
+async function refreshSolar() {
+  const btn = document.getElementById('prop-refresh');
+  btn.textContent = 'Fetching…';
+  try {
+    const r = await fetch(`${API}/api/propagation/refresh`, { method: 'POST' });
+    const j = r.ok ? await r.json() : null;
+    btn.textContent = j && j.ok ? 'Fetched' : 'Offline';
+  } catch (e) { btn.textContent = 'Offline'; }
+  setTimeout(() => { btn.textContent = 'Fetch NOAA'; }, 2500);
+  fetchProp();
+}
+
 let _heldStatus = 'open';
 let _heldCall = '';
 let _heldData = null;
@@ -4654,6 +4832,7 @@ loadSettings();
 initDragHandles();
 fetchAllBands();
 pollAll();
+fetchProp();
 setInterval(() => { if (!_replayNow) fetchStatus();      }, POLL_STATUS_MS);
 setInterval(() => { if (!_replayNow) fetchStations();    }, POLL_STATIONS_MS);
 setInterval(() => { if (!_replayNow) fetchEvents();      }, POLL_EVENTS_MS);
@@ -4661,6 +4840,7 @@ setInterval(() => { if (!_replayNow) fetchConnections(); }, POLL_CONNS_MS);
 setInterval(() => { if (!_replayNow) fetchGroups();      }, POLL_CONNS_MS);
 setInterval(() => { if (!_replayNow) fetchTactical();    }, POLL_STATIONS_MS);
 setInterval(() => { if (!_replayNow) fetchAllBands();    }, 30000);
+setInterval(() => { if (!_replayNow) fetchProp();        }, 60000);
 
 // Refresh ages on station list every 30s without a full API call
 setInterval(() => {

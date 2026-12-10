@@ -15,7 +15,7 @@ Match their on-air formats for compatibility; write our own code.
 
 - [x] 5. Holding-traffic view: Tactical > Held; stored -> announced -> requested -> delivered/cleared per (holder, recipient, msg id), QUERY MSGS checks, backfilled from ALL.TXT (v0.6.1)
 - [x] 6. Located reports on the map: ⚑ toggle on the map; grid / MGRS / lat-lon; JS8-Tactical `#TAG K:value` reports parsed; follows replay; 6-char grid placement fixed (v0.6.2)
-- [ ] 7. Propagation / solar data panel (VOACAP overlay later, via et-voacap)
+- [x] 7. Propagation panel: NOAA SFI/K/A with offline fallbacks (#SWX relay, manual, saved 27-day outlook), sun times, band guide, heard-here per band (v0.6.3). VOACAP overlay still to do, via et-voacap
 - [ ] 8. CoT output to ATAK over UDP
 
 ## Later: transmit, through the JS8Call API
