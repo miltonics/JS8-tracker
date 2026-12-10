@@ -93,7 +93,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.5.1"
+BUILD_TAG = "js8-tracker-0.5.4"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -132,6 +132,8 @@ def freq_to_band(freq_hz: Optional[int]) -> Optional[str]:
 # ── USER CONFIG ───────────────────────────────────────────
 # Set your callsign here. This is the only line most users need to change.
 MYCALL = "KE8SWO"
+# Optional: your own grid, e.g. "EN82" or "EN82pi". Leave empty to look it up.
+MY_GRID_OVERRIDE = ""
 
 # WSJT-X / JS8 UDP constants
 
@@ -395,6 +397,46 @@ def _lookup_worker() -> None:
             _lookup_queue.task_done()
 
         time.sleep(0.1)
+
+
+def find_own_grid() -> tuple[Optional[str], Optional[str]]:
+    """Our own grid: config override first, then HamQTH, callook, FCC and Canada."""
+    override = MY_GRID_OVERRIDE.strip()
+    if override and GRID_RE.fullmatch(override):
+        return override.upper()[:4] + override[4:6].lower(), "config"
+    return resolve_grid(MYCALL, _hamqth_client)
+
+
+def _set_own_grid(grid: str, source: str) -> None:
+    with STATUS_LOCK:
+        STATUS["my_grid"] = grid
+    con = db.connect()
+    try:
+        con.execute(
+            "UPDATE stations SET best_grid = ?, best_grid_source = 'lookup', grid_status = 'found' WHERE callsign = ?",
+            (grid, MYCALL),
+        )
+        con.commit()
+    finally:
+        con.close()
+    print(f"[js8-tracker] own grid: {grid} (from {source})", flush=True)
+
+
+def _own_grid_worker() -> None:
+    """Find our own grid at startup. Retries with backoff until something answers,
+    so a slow or unreachable HamQTH never leaves the map without our position."""
+    delay = 5
+    while True:
+        try:
+            grid, source = find_own_grid()
+            if grid:
+                _set_own_grid(grid, source)
+                return
+            print(f"[js8-tracker] own grid not found yet, retrying in {delay}s", flush=True)
+        except Exception as exc:
+            print(f"[js8-tracker] own grid lookup failed: {exc}", flush=True)
+        time.sleep(delay)
+        delay = min(delay * 2, 300)
 
 
 def _register_local_station() -> None:
@@ -1788,13 +1830,19 @@ def api_config_get() -> dict:
     }
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    """Browsers ask for /favicon.ico on their own; serve the tracker logo."""
+    return FileResponse(str(Path(__file__).parent / "static" / "favicon.ico"), media_type="image/x-icon")
+
+
 # Vendored Leaflet and D3 (no CDN needed, works offline)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
 
 @app.get("/")
 def root():
-    return FileResponse("js8_tracker_ui.html")
+    return FileResponse(str(Path(__file__).parent / "js8_tracker_ui.html"))
 
 
 # ============================================================
@@ -1834,26 +1882,7 @@ if __name__ == "__main__":
         STATUS["my_call"] = MYCALL
     print(f"[js8-tracker] local callsign: {MYCALL}", flush=True)
     _register_local_station()
-    if _hamqth_client:
-        try:
-            my_grid = _hamqth_client.lookup_grid(MYCALL)
-            if my_grid:
-                with STATUS_LOCK:
-                    STATUS["my_grid"] = my_grid
-                con_local = db.connect()
-                try:
-                    con_local.execute(
-                        "UPDATE stations SET best_grid = ?, best_grid_source = 'lookup', grid_status = 'found' WHERE callsign = ?",
-                        (my_grid, MYCALL)
-                    )
-                    con_local.commit()
-                finally:
-                    con_local.close()
-                print(f"[js8-tracker] own grid: {my_grid} (from HamQTH)", flush=True)
-            else:
-                print(f"[js8-tracker] own grid: not found in HamQTH", flush=True)
-        except Exception as exc:
-            print(f"[js8-tracker] own grid lookup failed: {exc}", flush=True)
+    threading.Thread(target=_own_grid_worker, daemon=True, name="own-grid").start()
 
     if FCC_DB_PATH.exists():
         print(f"[js8-tracker] FCC offline database: {FCC_DB_PATH}", flush=True)

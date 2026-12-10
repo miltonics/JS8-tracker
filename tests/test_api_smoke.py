@@ -69,3 +69,35 @@ def test_ui_has_no_cdn_dependencies(client):
     assert "cdnjs.cloudflare.com" not in html
     assert "/static/vendor/leaflet/leaflet.js" in html
     assert "/static/vendor/d3/d3.min.js" in html
+
+
+def test_offline_basemap_is_valid_geojson(client):
+    r = client.get("/static/data/basemap.json")
+    assert r.status_code == 200
+    names = {f["properties"]["name"] for f in r.json()["features"]}
+    assert {"land", "borders", "states"} <= names
+
+
+def test_ui_has_offline_map_and_grid_code(client):
+    html = client.get("/").text
+    assert "/static/data/basemap.json" in html
+    assert "function mhEncode" in html
+    assert 'id="s-grid"' in html
+
+
+def test_ui_served_from_any_working_directory(client, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert client.get("/").status_code == 200
+
+
+def test_favicon_is_served_for_browsers(client):
+    r = client.get("/favicon.ico")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/")
+    assert r.content[:4] == b"\x00\x00\x01\x00"   # ICO file signature
+
+
+def test_ui_links_the_favicon(client):
+    html = client.get("/").text
+    assert 'rel="icon"' in html
+    assert "/favicon.ico" in html

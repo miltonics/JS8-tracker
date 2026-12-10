@@ -306,6 +306,22 @@ html, body {
 
 /* Leaflet dark overrides */
 .leaflet-tile-pane { filter: brightness(0.45) saturate(0.4) hue-rotate(180deg); }
+.mh-label {
+  color: rgba(120, 205, 225, 0.6);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  text-align: center;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.map-offline-note {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.1em;
+  color: var(--amber, #e0a030);
+  padding: 2px 6px;
+}
 .leaflet-control-zoom a {
   background: var(--bg2) !important;
   color: var(--text) !important;
@@ -1366,6 +1382,8 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
   html, body { overflow: auto; }
 }
 </style>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
   <script src="/static/vendor/leaflet/leaflet.js"></script>
   <script src="/static/vendor/d3/d3.min.js"></script>
@@ -1547,6 +1565,16 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       </div>
     </div>
     <div class="settings-row">
+      <span class="settings-label">Grid squares</span>
+      <div class="settings-control">
+        <select id="s-grid" class="settings-input" onchange="setGridMode(this.value)">
+          <option value="auto">Auto (offline)</option>
+          <option value="on">Always on</option>
+          <option value="off">Off</option>
+        </select>
+      </div>
+    </div>
+    <div class="settings-row">
       <span class="settings-label">Callsign</span>
       <div class="settings-control">
         <input class="settings-input" id="s-mycall" placeholder="KE8SWO" onchange="saveMycall(this.value)">
@@ -1711,6 +1739,7 @@ let _settings = {
   panelsVisible: { stations: true, map: true, events: true, tactical: true, graph: false },
   connectionFadeMinutes: 1,
   connectionDirectOnly: false,
+  mapGrid: 'auto',   // auto = show Maidenhead grid when map tiles are unavailable
 };
 
 function loadSettings() {
@@ -1739,6 +1768,9 @@ function applySettings() {
   if (fadeLbl) fadeLbl.textContent = (_settings.connectionFadeMinutes || 1) + 'm';
   const dirEl = document.getElementById('s-direct-only');
   if (dirEl) dirEl.checked = !!_settings.connectionDirectOnly;
+  const gridEl = document.getElementById('s-grid');
+  if (gridEl) gridEl.value = _settings.mapGrid || 'auto';
+  if (typeof applyGridMode === 'function') applyGridMode(_settings.mapGrid);
   if (_settings.compact) document.body.classList.add('compact');
   if (_settings.headerCollapsed) {
     document.getElementById('header').classList.add('collapsed');
@@ -1774,6 +1806,12 @@ function setFadeSlider(val) {
   if (lbl) lbl.textContent = val === 0 ? 'off' : val + 'm';
   saveSettings();
   renderMap();
+}
+
+function setGridMode(mode) {
+  _settings.mapGrid = mode;
+  saveSettings();
+  applyGridMode(mode);
 }
 
 function setDirectOnly(checked) {
@@ -1933,7 +1971,14 @@ const map = L.map('map', {
   attributionControl: false,
 });
 
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+// Offline basemap sits under the tiles; Maidenhead grid sits above them
+map.createPane('offlineBase');
+map.getPane('offlineBase').style.zIndex = 150;
+map.createPane('gridPane');
+map.getPane('gridPane').style.zIndex = 250;
+map.getPane('gridPane').style.pointerEvents = 'none';
+
+const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 18,
 }).addTo(map);
 
@@ -1944,6 +1989,151 @@ const markerLayer = L.layerGroup().addTo(map);
 
 
 const lineLayer   = L.layerGroup().addTo(map);
+
+// ── OFFLINE BASEMAP ───────────────────────────────────────
+// Land, country borders, US state borders and a 10-degree graticule, drawn
+// from a bundled file. Hidden under the OSM tiles while they load, visible
+// when they cannot (no internet).
+(function loadOfflineBase() {
+  const renderer = L.canvas({ pane: 'offlineBase' });
+  fetch('/static/data/basemap.json')
+    .then(r => r.json())
+    .then(d => {
+      const pick = n => d.features.find(f => f.properties.name === n);
+      const common = { pane: 'offlineBase', renderer: renderer, interactive: false };
+      L.geoJSON(pick('land'), { ...common, style: { color: '#34506a', weight: 1, fillColor: '#111c27', fillOpacity: 1 } }).addTo(map);
+      L.geoJSON(pick('states'), { ...common, style: { color: '#27394a', weight: 0.7, fill: false } }).addTo(map);
+      L.geoJSON(pick('borders'), { ...common, style: { color: '#46657f', weight: 1, fill: false } }).addTo(map);
+      for (let lon = -180; lon <= 180; lon += 10) {
+        L.polyline([[-85, lon], [85, lon]], { ...common, color: '#17232e', weight: 1 }).addTo(map);
+      }
+      for (let lat = -80; lat <= 80; lat += 10) {
+        L.polyline([[lat, -180], [lat, 180]], { ...common, color: '#17232e', weight: 1 }).addTo(map);
+      }
+    })
+    .catch(() => {});
+})();
+
+// ── MAIDENHEAD GRID OVERLAY ───────────────────────────────
+const MH_LEVELS = [
+  { lon: 20,      lat: 10,      chars: 2 },
+  { lon: 2,       lat: 1,       chars: 4 },
+  { lon: 1 / 12,  lat: 1 / 24,  chars: 6 },
+  { lon: 1 / 120, lat: 1 / 240, chars: 8 },
+];
+const MH_MIN_CELL_PX = 70;   // finest level whose cells are at least this wide
+const MH_MAX_CELLS   = 400;  // never draw more labels than this
+
+function mhEncode(lat, lon, chars) {
+  lon += 180; lat += 90;
+  let s = String.fromCharCode(65 + Math.floor(lon / 20)) + String.fromCharCode(65 + Math.floor(lat / 10));
+  if (chars >= 4) {
+    lon = lon % 20; lat = lat % 10;
+    s += Math.floor(lon / 2) + '' + Math.floor(lat);
+  }
+  if (chars >= 6) {
+    lon = lon % 2; lat = lat % 1;
+    s += String.fromCharCode(97 + Math.floor(lon * 12)) + String.fromCharCode(97 + Math.floor(lat * 24));
+  }
+  if (chars >= 8) {
+    lon = lon % (1 / 12); lat = lat % (1 / 24);
+    s += Math.floor(lon * 120) + '' + Math.floor(lat * 240);
+  }
+  return s;
+}
+
+function mhPickLevel(zoom, bounds) {
+  const pxPerDeg = 256 * Math.pow(2, zoom) / 360;
+  let best = 0;
+  MH_LEVELS.forEach((lv, i) => { if (lv.lon * pxPerDeg >= MH_MIN_CELL_PX) best = i; });
+  // Coarsen while too many cells would be drawn
+  while (best > 0) {
+    const lv = MH_LEVELS[best];
+    const cols = (bounds.getEast() - bounds.getWest()) / lv.lon + 2;
+    const rows = (bounds.getNorth() - bounds.getSouth()) / lv.lat + 2;
+    if (cols * rows <= MH_MAX_CELLS) break;
+    best--;
+  }
+  return MH_LEVELS[best];
+}
+
+const gridGroup = L.layerGroup();
+const _gridRenderer = L.canvas({ pane: 'gridPane' });
+let _gridMode = 'auto';      // auto | on | off
+let _offlineMap = false;     // true when OSM tiles are failing
+
+function gridWanted() {
+  return _gridMode === 'on' || (_gridMode === 'auto' && _offlineMap);
+}
+
+function redrawGrid() {
+  gridGroup.clearLayers();
+  if (!gridWanted()) { if (map.hasLayer(gridGroup)) map.removeLayer(gridGroup); return; }
+  if (!map.hasLayer(gridGroup)) gridGroup.addTo(map);
+
+  const b = map.getBounds();
+  const lv = mhPickLevel(map.getZoom(), b);
+  const west  = Math.max(-180, b.getWest());
+  const east  = Math.min(180,  b.getEast());
+  const south = Math.max(-85,  b.getSouth());
+  const north = Math.min(85,   b.getNorth());
+
+  const lon0 = Math.floor((west + 180) / lv.lon) * lv.lon - 180;
+  const lat0 = Math.floor((south + 90) / lv.lat) * lv.lat - 90;
+  const lineStyle = { renderer: _gridRenderer, interactive: false, color: '#4fb3cf', weight: 1, opacity: 0.35 };
+
+  for (let lon = lon0; lon <= east + 1e-9; lon += lv.lon) {
+    L.polyline([[south, lon], [north, lon]], lineStyle).addTo(gridGroup);
+  }
+  for (let lat = lat0; lat <= north + 1e-9; lat += lv.lat) {
+    L.polyline([[lat, west], [lat, east]], lineStyle).addTo(gridGroup);
+  }
+
+  let n = 0;
+  for (let lon = lon0; lon < east; lon += lv.lon) {
+    for (let lat = lat0; lat < north; lat += lv.lat) {
+      if (++n > MH_MAX_CELLS) return;
+      const cLat = lat + lv.lat / 2, cLon = lon + lv.lon / 2;
+      if (cLat > 85 || cLat < -85 || cLon < -180 || cLon > 180) continue;
+      const html = mhEncode(cLat, cLon, lv.chars);
+      L.marker([cLat, cLon], {
+        pane: 'gridPane',
+        interactive: false,
+        keyboard: false,
+        icon: L.divIcon({ className: 'mh-label', html: html, iconSize: [80, 16], iconAnchor: [40, 8] }),
+      }).addTo(gridGroup);
+    }
+  }
+}
+
+function applyGridMode(mode) {
+  _gridMode = (mode === 'on' || mode === 'off') ? mode : 'auto';
+  redrawGrid();
+}
+
+map.on('moveend', redrawGrid);
+
+// Detect missing tiles (no internet) and say so
+const offlineNote = L.control({ position: 'bottomleft' });
+offlineNote.onAdd = function () {
+  const el = L.DomUtil.create('div', 'map-offline-note');
+  el.textContent = 'OFFLINE MAP';
+  el.style.display = 'none';
+  this._el = el;
+  return el;
+};
+offlineNote.addTo(map);
+
+function setOfflineMap(flag) {
+  if (flag === _offlineMap) return;
+  _offlineMap = flag;
+  offlineNote._el.style.display = flag ? 'block' : 'none';
+  redrawGrid();
+}
+
+let _tileErrors = 0;
+tileLayer.on('tileload', () => { _tileErrors = 0; setOfflineMap(false); });
+tileLayer.on('tileerror', () => { if (++_tileErrors >= 4) setOfflineMap(true); });
 
 // ── MAIDENHEAD → LAT/LON ─────────────────────────────────
 function gridToLatLon(grid) {
@@ -1961,7 +2151,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.5.1";
+const UI_VERSION = "0.5.4";
 let _replayNow = null;
 
 function _nowMs() {
@@ -2602,13 +2792,17 @@ function renderMap() {
       }).addTo(lineLayer);
 
       // Animated flow dash on top — moves from a to b (source to target)
-      L.polyline([a, b], {
+      const flow = L.polyline([a, b], {
         color, weight: lineWeight,
         opacity: lineOpacity,
         dashArray: '8 12',
         dashOffset: '0',
         className: 'flow-line',
       }).addTo(lineLayer);
+      // Every redraw creates new line elements. Start each one at the shared
+      // clock phase so the dashes keep moving instead of jumping back to zero.
+      const flowEl = flow.getElement();
+      if (flowEl) flowEl.style.animationDelay = '-' + ((performance.now() % 1000) / 1000).toFixed(3) + 's';
     });
   });
 
