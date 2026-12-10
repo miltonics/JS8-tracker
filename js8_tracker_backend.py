@@ -100,7 +100,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.6.1"
+BUILD_TAG = "js8-tracker-0.6.2"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -2149,6 +2149,43 @@ def api_tactical_inbox(
         "items": items,
         "mailbox_summary": mailbox_summary,
     }
+
+
+@app.get("/api/map/reports")
+def api_map_reports(
+    minutes: int = Query(default=360, ge=1, le=43200),
+    band: Optional[str] = Query(default=None),
+    until: Optional[str] = Query(default=None, description="ISO time; window ends here (replay)"),
+    limit: int = Query(default=500, ge=1, le=2000),
+) -> dict:
+    """Reports that carry a location (or JAM reports placed at the sender), for the map."""
+    end = datetime.now(timezone.utc)
+    if until:
+        try:
+            end = datetime.fromisoformat(until.replace("Z", "+00:00"))
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=timezone.utc)
+            end = end.astimezone(timezone.utc)   # stored timestamps are UTC strings
+        except ValueError:
+            raise HTTPException(status_code=400, detail="until must be an ISO time")
+    start = end - timedelta(minutes=minutes)
+    clauses = ["lat IS NOT NULL", "timestamp >= ?", "timestamp <= ?"]
+    params: list = [start.isoformat(), end.isoformat()]
+    if band:
+        clauses.append("(band = ? OR band IS NULL)")
+        params.append(band)
+    params.append(limit)
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute(
+            f"SELECT * FROM tactical_reports WHERE {' AND '.join(clauses)} ORDER BY timestamp DESC LIMIT ?",
+            params,
+        ).fetchall()
+        items = [_report_row_to_dict(r) for r in rows]
+    finally:
+        con.close()
+    return {"items": items}
 
 
 @app.get("/api/tactical/reports")

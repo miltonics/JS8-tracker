@@ -23,6 +23,7 @@ from models import (
     EventType,
     ParsedEvent,
 )
+import geo
 import holding
 from parsing import canonical_call
 from tactical_parser import extract_tactical
@@ -238,6 +239,13 @@ def init_db() -> None:
         """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_tac_reports_ts ON tactical_reports(timestamp DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_tac_reports_type ON tactical_reports(report_type)")
+        # Where a report puts itself on the map (v0.6.2)
+        report_cols = {r[1] for r in cur.execute("PRAGMA table_info(tactical_reports)")}
+        added_location = False
+        for col, typ in (("lat", "REAL"), ("lon", "REAL"), ("loc_source", "TEXT"), ("loc_text", "TEXT")):
+            if col not in report_cols:
+                cur.execute(f"ALTER TABLE tactical_reports ADD COLUMN {col} {typ}")
+                added_location = col == "lat" or added_location
 
         cur.execute("""
             CREATE TABLE IF NOT EXISTS tactical_messages (
@@ -273,6 +281,9 @@ def init_db() -> None:
         # ---- Overheard store-and-forward (see holding.py) ----
         if holding.init_schema(cur):
             _backfill_holding(cur)
+
+        if added_location:
+            _backfill_reports(cur)
 
         con.commit()
     finally:
@@ -599,6 +610,89 @@ def upsert_group(con: sqlite3.Connection, event: ParsedEvent) -> None:
                         (cnt_row[0], name))
 
 
+def report_location(
+    cur: sqlite3.Cursor,
+    report_type: str,
+    fields: dict,
+    grid_in_text: Optional[str],
+    from_call: Optional[str],
+) -> tuple[Optional[geo.Location], Optional[str], Optional[str]]:
+    """(location, loc_source, loc_text) for a report.
+
+    loc_source is 'report' when the text gives the place (a location field,
+    a grid, or lat/lon), or 'sender' for a JAM report with no place, which
+    is put at the sender's grid (where the interference was heard).
+    """
+    for key in ("LOC", "LOCATION", "GRID", "LATLON"):
+        text = fields.get(key)
+        loc = geo.parse_location(text)
+        if loc:
+            return loc, "report", text
+    loc = geo.parse_location(grid_in_text)
+    if loc:
+        return loc, "report", grid_in_text
+    if report_type == "JAM" and from_call:
+        row = cur.execute("SELECT best_grid FROM stations WHERE callsign = ?", (from_call,)).fetchone()
+        loc = geo.parse_location(row[0]) if row else None
+        if loc:
+            return loc, "sender", row[0]
+    return None, None, None
+
+
+def _insert_report(cur, tac, event_id, timestamp, from_call, to_call, group_name,
+                   raw_text, grid_in_text, band) -> None:
+    loc, loc_source, loc_text = report_location(
+        cur, tac.report_type, tac.report_fields, grid_in_text, from_call)
+    cur.execute("""
+        INSERT INTO tactical_reports (
+            id, event_id, timestamp, report_type, from_call, to_call,
+            group_name, priority, grid, summary, fields_json, raw_text, band,
+            lat, lon, loc_source, loc_text
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        str(uuid.uuid4()), event_id, timestamp, tac.report_type, from_call, to_call,
+        group_name, tac.priority, loc.grid if loc else None, tac.report_summary,
+        json.dumps(tac.report_fields), raw_text, band,
+        loc.lat if loc else None, loc.lon if loc else None, loc_source, loc_text,
+    ))
+
+
+def _backfill_reports(cur: sqlite3.Cursor) -> None:
+    """One-time pass when report locations arrive: parse stored events that
+    have no report row yet (some predate the report parser), then place
+    every report that has a location."""
+    added = 0
+    rows = cur.execute("""
+        SELECT e.id, e.timestamp, e.raw_text, e.source_station, e.target_station,
+               e.group_name, e.grid_in_text, e.band
+        FROM events e
+        WHERE NOT EXISTS (SELECT 1 FROM tactical_reports r WHERE r.event_id = e.id)
+    """).fetchall()
+    for eid, ts, raw, src, dst, grp, grid_in_text, band in rows:
+        tac = extract_tactical(raw, source_station=src, target_station=dst, group_name=grp)
+        if tac.report_type:
+            _insert_report(cur, tac, eid, ts, src, dst, grp, raw, grid_in_text, band)
+            added += 1
+    placed = 0
+    for rid, rtype, fields_json, src in cur.execute(
+        "SELECT id, report_type, fields_json, from_call FROM tactical_reports WHERE lat IS NULL"
+    ).fetchall():
+        try:
+            fields = json.loads(fields_json or "{}")
+        except ValueError:
+            fields = {}
+        loc, loc_source, loc_text = report_location(cur, rtype, fields, None, src)
+        if loc:
+            cur.execute(
+                "UPDATE tactical_reports SET lat = ?, lon = ?, grid = ?, loc_source = ?, loc_text = ? WHERE id = ?",
+                (loc.lat, loc.lon, loc.grid, loc_source, loc_text, rid),
+            )
+            placed += 1
+    if added or placed:
+        print(f"[js8-tracker] reports: {added} parsed from stored events, {placed} older reports placed",
+              flush=True)
+
+
 def _store_tactical_artifacts(con: sqlite3.Connection, event: ParsedEvent) -> None:
     """Extract and store tactical reports and store-and-forward inbox items."""
     tac = extract_tactical(
@@ -609,34 +703,9 @@ def _store_tactical_artifacts(con: sqlite3.Connection, event: ParsedEvent) -> No
     )
     cur = con.cursor()
     if tac.report_type:
-        grid = (
-            tac.report_fields.get("GRID")
-            or tac.report_fields.get("LOC")
-            or tac.report_fields.get("LOCATION")
-            or event.grid_in_text
-        )
-        if grid and not re.fullmatch(r"[A-R]{2}\d{2}(?:[A-X]{2})?", grid, re.I):
-            grid = event.grid_in_text
-        cur.execute("""
-            INSERT INTO tactical_reports (
-                id, event_id, timestamp, report_type, from_call, to_call,
-                group_name, priority, grid, summary, fields_json, raw_text, band
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            str(uuid.uuid4()),
-            event.id,
-            event.timestamp,
-            tac.report_type,
-            event.source_station,
-            event.target_station,
-            event.group_name,
-            tac.priority,
-            grid.upper() if grid else None,
-            tac.report_summary,
-            json.dumps(tac.report_fields),
-            event.raw_text,
-            event.band,
-        ))
+        _insert_report(cur, tac, event.id, event.timestamp, event.source_station,
+                       event.target_station, event.group_name, event.raw_text,
+                       event.grid_in_text, event.band)
 
     if tac.sf_kind:
         to_call = tac.sf_to_call or event.target_station

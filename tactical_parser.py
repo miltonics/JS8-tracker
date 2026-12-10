@@ -35,6 +35,42 @@ REPORT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("WX", re.compile(r"\b(?:WX|WEATHER)\b", re.I)),
 ]
 
+# JS8-Tactical structured reports: "#SALUTE S:4 A:DIGGING L:18S UJ 1234 5678 T:181320Z".
+# The one- or two-letter keys differ per type; we store them under readable names.
+JS8T_TAG_RE = re.compile(r"(?:^|\s)#([A-Z]+)\b", re.I)
+JS8T_TYPES: dict[str, tuple[str, dict[str, str]]] = {
+    "CHECKIN": ("CHECK-IN", {"S": "STATUS", "L": "LOC", "N": "NOTE"}),
+    "SPOT":    ("SPOT",     {"S": "SIZE", "A": "ACTIVITY", "L": "LOC", "T": "TIME"}),
+    "SALUTE":  ("SALUTE",   {"S": "SIZE", "A": "ACTIVITY", "L": "LOC", "U": "UNIT", "T": "TIME", "E": "EQUIP"}),
+    "SITREP":  ("SITREP",   {"S": "STATUS", "L": "LOC", "R": "NEEDS", "N": "NOTES"}),
+    "POSREP":  ("POSREP",   {"L": "LOC", "S": "STATUS", "T": "TIME"}),
+    "JAM":     ("JAM",      {"F": "FREQ", "Y": "TYPE", "S": "STRENGTH", "E": "EFFECT", "L": "LOC", "T": "TIME", "N": "NOTE"}),
+    "WX":      ("WX",       {"L": "LOC", "T": "TIME", "C": "SKY", "TEMP": "TEMP", "W": "WIND",
+                             "P": "PRESSURE", "R": "PRECIP", "V": "VIS"}),
+    "SWX":     ("SWX",      {"F": "SFI", "K": "K", "T": "TIME"}),
+}
+
+
+def parse_js8t_report(text: str) -> Optional[tuple[str, dict[str, str]]]:
+    """(report_type, fields) for a JS8-Tactical '#TAG K:value' line, else None."""
+    upper = (text or "").upper()
+    m = JS8T_TAG_RE.search(upper)
+    if not m or m.group(1) not in JS8T_TYPES:
+        return None
+    rtype, keymap = JS8T_TYPES[m.group(1)]
+    rest = upper[m.end():]
+    keys = sorted(keymap, key=len, reverse=True)
+    key_re = re.compile(r"(?:^|\s)(" + "|".join(keys) + r"):")
+    hits = list(key_re.finditer(rest))
+    fields: dict[str, str] = {}
+    for i, hit in enumerate(hits):
+        end = hits[i + 1].start() if i + 1 < len(hits) else len(rest)
+        val = rest[hit.end():end].strip(" ,;")
+        if val:
+            fields[keymap[hit.group(1)]] = val
+    return rtype, fields
+
+
 # Key-value tactical fields: e.g. LOC:EM96, PWR=SOLAR, TEMP:72F
 KNOWN_FIELD_KEYS = (
     "LOC", "LOCATION", "GRID", "LAT", "LON", "ALT",
@@ -159,10 +195,26 @@ def extract_tactical(
     res = TacticalExtraction(priority=priority)
 
     # 1. Structured tactical report detection
-    report_type = _detect_report_type(payload or upper, upper)
-    if report_type:
+    js8t = parse_js8t_report(text)
+    report_type = None
+    if js8t:
+        report_type, fields = js8t
+        if report_type == "CHECK-IN" and fields.get("STATUS", "").startswith("EMERG"):
+            res.priority = "emergency"
+        res.report_type = report_type
+        res.report_fields = fields
+        res.report_summary = ", ".join(
+            v for k, v in fields.items() if k not in ("LOC", "TIME")
+        )[:140] or report_type
+        res.tactical_type = report_type
+    else:
+        report_type = _detect_report_type(payload or upper, upper)
+    if report_type and not js8t:
         fields = parse_kv_fields(payload or upper)
-        grid_m = GRID_TOKEN_RE.search(payload or upper)
+        grid_m = next(
+            (g for g in GRID_TOKEN_RE.finditer(payload or upper) if g.group(1).upper() != "RR73"),
+            None,
+        )
         if grid_m and "LOC" not in fields and "GRID" not in fields:
             fields["GRID"] = grid_m.group(1).upper()
         latlon_m = LATLON_RE.search(payload or upper)

@@ -310,6 +310,20 @@ html, body {
   line-height: 26px !important;
 }
 
+/* Map report toggle and markers */
+.map-reports-btn {
+  font-size: 15px; line-height: 26px; text-align: center; display: block;
+  width: 26px; height: 26px; background: var(--bg2); color: var(--text-mute);
+  border-color: var(--border); text-decoration: none; cursor: pointer;
+}
+.map-reports-btn:hover { color: #fff; }
+.map-reports-btn.active { color: var(--amber, #e0a030); background: rgba(224,160,48,0.18); }
+.rpt-mark { pointer-events: auto; }
+.rpt-label {
+  font-family: var(--mono); font-size: var(--fs-xs); white-space: nowrap;
+  pointer-events: none; margin-left: 10px; margin-top: -6px; text-shadow: 0 0 3px #000;
+}
+
 /* Leaflet dark overrides */
 .leaflet-tile-pane { filter: brightness(0.45) saturate(0.4) hue-rotate(180deg); }
 .mh-label {
@@ -2150,6 +2164,8 @@ const markerLayer = L.layerGroup().addTo(map);
 
 
 const lineLayer   = L.layerGroup().addTo(map);
+// Located reports (SPOT, SALUTE, POSREP, …): own layer so renderMap() leaves it alone
+const reportLayer = L.layerGroup().addTo(map);
 
 // ── OFFLINE BASEMAP ───────────────────────────────────────
 // Land, country borders, US state borders and a 10-degree graticule, drawn
@@ -2300,19 +2316,20 @@ tileLayer.on('tileerror', () => { if (++_tileErrors >= 4) setOfflineMap(true); }
 function gridToLatLon(grid) {
   if (!grid || grid.length < 4) return null;
   const g = grid.toUpperCase();
-  const lon = (g.charCodeAt(0) - 65) * 20 - 180 + (parseInt(g[2]) * 2) + 1;
-  const lat = (g.charCodeAt(1) - 65) * 10 - 90  + (parseInt(g[3]) * 1) + 0.5;
-  if (g.length >= 6) {
-    const lon6 = lon + (g.charCodeAt(4) - 65) * (2/24) + (1/24);
-    const lat6 = lat + (g.charCodeAt(5) - 65) * (1/24) + (0.5/24);
-    return [lat6, lon6];
+  const lon0 = (g.charCodeAt(0) - 65) * 20 - 180 + (parseInt(g[2]) * 2);
+  const lat0 = (g.charCodeAt(1) - 65) * 10 - 90  + (parseInt(g[3]) * 1);
+  if (isNaN(lon0) || isNaN(lat0)) return null;
+  if (g.length >= 6 && /^[A-X]{2}$/.test(g.slice(4, 6))) {
+    // Subsquares are counted from the square's south-west corner
+    return [lat0 + (g.charCodeAt(5) - 65) / 24 + 1 / 48,
+            lon0 + (g.charCodeAt(4) - 65) / 12 + 1 / 24];
   }
-  return [lat, lon];
+  return [lat0 + 0.5, lon0 + 1];
 }
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.5.5";
+const UI_VERSION = "0.6.2";
 let _replayNow = null;
 
 function _nowMs() {
@@ -2557,6 +2574,7 @@ async function fetchStations() {
     if (bands.length) updateBandPills(bands);
     renderStations();
     renderMap();
+    fetchMapReports();
   } catch(e) {}
 }
 
@@ -3521,6 +3539,7 @@ async function startReplay() {
   document.getElementById('event-list').innerHTML = '';
   renderMap();
   renderStations();
+  fetchMapReports();
 
   _replayUpdateUI();
   replayPlayPause();  // auto-play
@@ -3739,6 +3758,7 @@ function _replayUpdateUI(bucket) {
   // Re-render map and station list with replay-aware age colors
   renderStations();
   renderMap();
+  drawMapReports();
 
   // Inject new events into event stream
   if (bucket.length > 0) {
@@ -4667,6 +4687,146 @@ const FitControl = L.Control.extend({
   }
 });
 new FitControl().addTo(map);
+
+// ── REPORTS ON THE MAP (⚑ button) ─────────────────────────
+// SPOT / SALUTE / POSREP / SITREP / CHECK-IN / WX / JAM reports drawn where
+// they say they are. The ⚑ button under the fit button switches them on/off;
+// the choice is remembered in this browser.
+const MAP_REPORTS_KEY = 'js8t_map_reports';
+let _showMapReports = localStorage.getItem(MAP_REPORTS_KEY) !== '0';
+let _mapReports = [];
+let _mapReportsBtn = null;
+
+const ReportsControl = L.Control.extend({
+  options: { position: 'topleft' },
+  onAdd: function() {
+    const btn = L.DomUtil.create('a', 'leaflet-bar leaflet-control map-reports-btn');
+    btn.innerHTML = '&#9873;';
+    btn.href = '#';
+    _mapReportsBtn = btn;
+    L.DomEvent.on(btn, 'click', L.DomEvent.stop);
+    L.DomEvent.on(btn, 'click', toggleMapReports);
+    updateMapReportsBtn();
+    return btn;
+  }
+});
+new ReportsControl().addTo(map);
+
+function updateMapReportsBtn() {
+  if (!_mapReportsBtn) return;
+  _mapReportsBtn.classList.toggle('active', _showMapReports);
+  const n = _showMapReports ? _visibleMapReports().length : 0;
+  _mapReportsBtn.title = _showMapReports
+    ? `Reports on map: ON (${n} shown). Click to hide.`
+    : 'Reports on map: OFF. Click to show SPOT, SALUTE, POSREP and other reports at their location.';
+}
+
+function toggleMapReports() {
+  _showMapReports = !_showMapReports;
+  try { localStorage.setItem(MAP_REPORTS_KEY, _showMapReports ? '1' : '0'); } catch(e) {}
+  if (_showMapReports) fetchMapReports(); else { reportLayer.clearLayers(); updateMapReportsBtn(); }
+}
+
+async function fetchMapReports() {
+  if (!_showMapReports) { reportLayer.clearLayers(); updateMapReportsBtn(); return; }
+  const windowMin = activeWindowMin > 0 ? activeWindowMin : 10080;
+  const params = new URLSearchParams();
+  if (_replayNow && _replayData) {
+    // Load the whole replay span once; drawMapReports() filters to the cursor
+    const startMs = new Date(_replayData.start).getTime();
+    const endMs = startMs + _replayData.n_buckets * _replayData.bucket_seconds * 1000;
+    params.set('until', new Date(endMs).toISOString());
+    params.set('minutes', String(Math.min(43200, Math.ceil((endMs - startMs) / 60000) + windowMin)));
+  } else {
+    params.set('minutes', String(windowMin));
+    const bandParam = getActiveBandParam();
+    if (bandParam) params.set('band', bandParam);
+  }
+  try {
+    const r = await fetch(`${API}/api/map/reports?${params}`);
+    if (!r.ok) return;
+    _mapReports = (await r.json()).items || [];
+  } catch(e) { return; }
+  drawMapReports();
+}
+
+function _visibleMapReports() {
+  if (!_replayNow) return _mapReports;
+  const now = _replayNow.getTime();
+  const windowMs = (activeWindowMin > 0 ? activeWindowMin : 10080) * 60000;
+  return _mapReports.filter(r => {
+    const t = new Date(r.timestamp).getTime();
+    return t <= now && t >= now - windowMs;
+  });
+}
+
+function reportColor(r) {
+  const st = ((r.fields || {}).STATUS || '').toUpperCase();
+  if (r.priority === 'emergency' || /^(EMERG|RED)/.test(st)) return '#ff4d4d';
+  if (/^(NEED|AMBER)/.test(st) || r.priority === 'urgent') return '#f0a030';
+  if (/^(GOOD|GREEN)/.test(st)) return '#4cd07d';
+  return ({
+    'SPOT': '#f0c040', 'SALUTE': '#ff8a3d', 'POSREP': '#40c8f0', 'SITREP': '#7aa2ff',
+    'CHECK-IN': '#4cd07d', 'WX': '#9ad0ff', 'SWX': '#c08aff', 'JAM': '#ff4d4d',
+  })[r.report_type] || '#d0d0d0';
+}
+
+function _reportPrecision(r) {
+  if (r.loc_source === 'sender') return "sender's grid (no location in report)";
+  const t = (r.loc_text || '').trim();
+  if (/^[A-R]{2}\d{2}$/i.test(t)) return 'grid square, about 160 × 110 km';
+  if (/^[A-R]{2}\d{2}[A-X]{2}$/i.test(t)) return 'subsquare, about 7 × 5 km';
+  return '';
+}
+
+function drawMapReports() {
+  reportLayer.clearLayers();
+  if (!_showMapReports) { updateMapReportsBtn(); return; }
+  const list = _visibleMapReports();
+  const nowMs = _nowMs();
+  const windowMs = (activeWindowMin > 0 ? activeWindowMin : 10080) * 60000;
+  const showLabels = map.getZoom() >= 6;
+  // Oldest first so the newest report sits on top at a shared spot
+  list.slice().reverse().forEach(r => {
+    if (r.lat == null || r.lon == null) return;
+    const color = reportColor(r);
+    const ageMs = Math.max(0, nowMs - new Date(r.timestamp).getTime());
+    const opacity = Math.max(0.35, 1 - 0.65 * Math.min(1, ageMs / windowMs));
+    const hollow = r.loc_source === 'sender';
+    const shape = r.report_type === 'JAM'
+      ? `<div style="width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:14px solid ${color};opacity:${opacity};filter:drop-shadow(0 0 3px ${color});"></div>`
+      : `<div style="width:11px;height:11px;transform:rotate(45deg);margin:2px;
+           background:${hollow ? 'transparent' : color};border:2px solid ${hollow ? color : '#fff'};
+           opacity:${opacity};box-shadow:0 0 6px ${color};"></div>`;
+    const icon = L.divIcon({ className: 'rpt-mark', html: shape, iconSize: [16, 16], iconAnchor: [8, 8] });
+    const t = new Date(r.timestamp);
+    const fieldRows = Object.entries(r.fields || {})
+      .filter(([k]) => !['LOC', 'LOCATION', 'GRID', 'LATLON'].includes(k))
+      .map(([k, v]) => `<div class="popup-row"><span class="popup-label">${escHtml(k)}</span><span class="popup-value">${escHtml(v)}</span></div>`)
+      .join('');
+    const prec = _reportPrecision(r);
+    const popup = `
+      <div class="popup-call" style="color:${color}">${escHtml(r.report_type)} · ${escHtml(r.from_call || 'unknown sender')}</div>
+      <div class="popup-row"><span class="popup-label">Time</span><span class="popup-value">${t.toISOString().slice(11, 16)}Z · ${escHtml(fmtAge(r.timestamp))}</span></div>
+      <div class="popup-row"><span class="popup-label">Where</span><span class="popup-value popup-grid">${escHtml(r.loc_text || r.grid || '')}${prec ? ` <span style="color:var(--text-mute)">(${escHtml(prec)})</span>` : ''}</span></div>
+      ${r.group_name || r.to_call ? `<div class="popup-row"><span class="popup-label">To</span><span class="popup-value">${escHtml(r.group_name || r.to_call)}</span></div>` : ''}
+      ${r.band ? `<div class="popup-row"><span class="popup-label">Band</span><span class="popup-value">${escHtml(r.band)}</span></div>` : ''}
+      ${fieldRows}
+      <div style="margin-top:6px;color:var(--text-mute);max-width:280px;white-space:normal;word-break:break-word;">${escHtml(r.raw_text || '')}</div>`;
+    L.marker([r.lat, r.lon], { icon, zIndexOffset: 500 }).bindPopup(popup).addTo(reportLayer);
+    if (showLabels) {
+      const label = L.divIcon({
+        className: '',
+        html: `<div class="rpt-label" style="color:${color};opacity:${opacity}">${escHtml(r.report_type)}${r.from_call ? ' · ' + escHtml(r.from_call) : ''}</div>`,
+        iconSize: [160, 14], iconAnchor: [0, 7],
+      });
+      L.marker([r.lat, r.lon], { icon: label, interactive: false }).addTo(reportLayer);
+    }
+  });
+  updateMapReportsBtn();
+}
+
+map.on('zoomend', drawMapReports);
 
 function fitAllStations() {
   const points = [];

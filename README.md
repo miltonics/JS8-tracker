@@ -27,6 +27,7 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
   - Settings panel with font size, compact mode, connection fade
   - Team roster: follow chosen stations, with last heard, latest check-in/SITREP and per-band reachability (two-way or one-way, with SNR)
   - Held traffic: overheard store-and-forward messages (MSG TO:, YES MSG ID, QUERY MSG, delivery, NO MSGS) tracked from stored to delivered, plus who is checking for mail; backfilled from JS8Call's ALL.TXT on first run
+  - Reports on the map (⚑ button under the fit button, on/off, remembered): SPOT, SALUTE, POSREP, SITREP, CHECK-IN, WX and JAM reports drawn at the place they give, as a grid, MGRS or lat/lon; reads JS8-Tactical's `#TAG K:value` format as well as free text; follows replay; a JAM report with no place sits at the sender's grid (hollow marker)
   - Relay finder: for any station, which stations have been heard with both of you on the same band, ranked, with the JS8 relay address (R>X)
   - Tactical digest export: copy to clipboard or save as .txt, reports only or the full log, with an option to replace callsigns with STN-n aliases
 
