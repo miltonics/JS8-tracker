@@ -53,6 +53,7 @@ from relay_finder import Hear, HearingGraph, find_relays
 import cot
 import tx
 import nets
+import inbox
 import geo
 import spaceweather
 from parsing import (
@@ -105,7 +106,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.7.2"
+BUILD_TAG = "js8-tracker-0.8.0"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -2457,6 +2458,130 @@ def api_tx_schedule_delete(sid: int) -> dict:
         con.close()
     if not n:
         raise HTTPException(status_code=404, detail="no such schedule")
+    return {"ok": True}
+
+
+# ---- Mail: JS8Call's inbox (read-only), queries and posting for pickup ----
+
+class MailQueryIn(BaseModel):
+    holder: str
+    msg_id: Optional[str] = None
+
+
+class MailPostIn(BaseModel):
+    to: str
+    text: str
+
+
+class MailApplyIn(BaseModel):
+    token: str
+
+
+@app.get("/api/mail")
+def api_mail(view: Literal["for_me", "holding", "posted"] = "for_me",
+             scope: Literal["me", "group", "all"] = "me",
+             group: Optional[str] = None,
+             limit: int = Query(default=200, ge=1, le=1000)) -> dict:
+    my_call = _tx_context()[0]
+    path = inbox.find_inbox()
+    error = None
+    views = {"for_me": [], "holding": [], "posted": []}
+    if path is None:
+        error = "JS8Call inbox not found (~/.local/share/JS8Call*/inbox.db3)"
+    else:
+        try:
+            views = inbox.classify(inbox.read_inbox(path), my_call)
+        except sqlite3.Error as exc:
+            error = f"could not read {path}: {exc}"
+    items = views[view]
+    if view == "for_me":
+        if scope != "all":
+            items = [m for m in items if m["scope"] == scope]
+        if group:
+            items = [m for m in items if m["to"] == group.upper()]
+    groups = sorted({m["to"] for m in views["for_me"] if m["scope"] == "group"})
+    con = db.connect()
+    try:
+        offers = inbox.offers_for(con.cursor(), my_call)
+    finally:
+        con.close()
+    return {
+        "view": view, "items": items[:limit], "total": len(items), "groups": groups,
+        "counts": {
+            "for_me": sum(1 for m in views["for_me"] if m["scope"] == "me"),
+            "for_me_unread": sum(1 for m in views["for_me"] if m["scope"] == "me" and m["type"] == "UNREAD"),
+            "group": sum(1 for m in views["for_me"] if m["scope"] == "group"),
+            "holding": len(views["holding"]),
+            "holding_waiting": sum(1 for m in views["holding"] if not m["delivered"]),
+            "posted": len(views["posted"]),
+            "offers": len(offers),
+        },
+        "offers": offers, "inbox_path": str(path) if path else None, "error": error,
+        "my_call": my_call, "link": js8call_link(),
+    }
+
+
+@app.post("/api/mail/prepare-query")
+def api_mail_prepare_query(body: MailQueryIn) -> dict:
+    """'HOLDER QUERY MSG n' (or QUERY MSGS) as a transmit confirmation. Sends nothing."""
+    now = datetime.now(timezone.utc)
+    try:
+        holder = tx.check_destination(body.holder)
+        msg_id = (body.msg_id or "").strip()
+        if msg_id and not msg_id.isdigit():
+            raise tx.TxError("message id must be a number")
+        text = tx.check_text(f"{holder} QUERY MSG {msg_id}" if msg_id else f"{holder} QUERY MSGS")
+    except tx.TxError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    source = f"query:{holder}"
+    token, exp = tx_pending.add(text, now, source)
+    warnings = [] if msg_id else [f"Asks {holder} whether it holds anything for you; JS8Call answers YES MSG ID n or NO MSGS."]
+    return {"kind": "tx", "token": token, "expires_at": exp.isoformat(), "source": source,
+            "warnings": warnings, **_tx_preview(text)}
+
+
+@app.post("/api/mail/prepare-post")
+def api_mail_prepare_post(body: MailPostIn) -> dict:
+    """Store a message in JS8Call for a station or group to pick up. Confirm first."""
+    now = datetime.now(timezone.utc)
+    try:
+        to = tx.check_destination(body.to)
+        text = tx.check_text(body.text)
+    except tx.TxError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    token, exp = tx_pending.add(text, now, "post", {"action": "post", "to": to, "text": text})
+    return {"kind": "post", "token": token, "expires_at": exp.isoformat(), "to": to, "text": text,
+            "title": f"Post for {to} to pick up?", "link": js8call_link(),
+            "warnings": [f"JS8Call keeps it and transmits it when {to} asks (QUERY MSGS / QUERY MSG), "
+                         "if auto-reply is on in JS8Call." +
+                         (" Every station in the group can pick it up." if to.startswith("@") else "")]}
+
+
+@app.post("/api/mail/apply-post")
+def api_mail_apply_post(body: MailApplyIn) -> dict:
+    now = datetime.now(timezone.utc)
+    try:
+        pending = tx_pending.take(body.token, now)
+    except tx.TxError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    pl = pending.payload or {}
+    if pending.source != "post" or pl.get("action") != "post":
+        raise HTTPException(status_code=409, detail="that confirmation is not for posting a message")
+    error = None
+    try:
+        send_js8call("INBOX.STORE_MESSAGE", "", {"CALLSIGN": pl["to"], "TEXT": pl["text"]})
+    except tx.TxError as exc:
+        error = str(exc)
+    con = db.connect()
+    try:
+        tx.log_tx(con.cursor(), now, f"{pl['to']} (posted) {pl['text']}", "post", "post",
+                  "sent" if error is None else f"error: {error}")
+        con.commit()
+    finally:
+        con.close()
+    if error:
+        raise HTTPException(status_code=502, detail=error)
+    print(f"[js8-tracker] posted for {pl['to']}: {pl['text']}", flush=True)
     return {"ok": True}
 
 

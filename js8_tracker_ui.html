@@ -1874,6 +1874,7 @@ table.prop-table td.now { background: var(--bg2); }
       <div class="tac-tab"        data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
       <div class="tac-tab"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
       <div class="tac-tab"        data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
+      <div class="tac-tab"        data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
     </div>
     <div class="tac-view active" id="tac-view-digest">
       <div class="tac-toolbar" id="tac-export-bar">
@@ -1920,6 +1921,7 @@ table.prop-table td.now { background: var(--bg2); }
         <div class="tac-meta" id="tx-est"></div>
         <div class="tx-row" style="margin-top:6px;">
           <button class="tac-btn tx-go" onclick="reviewTx()">Review and transmit…</button>
+          <button class="tac-btn" onclick="postReport()" title="Store this report in JS8Call for the 'To' station or group to pick up when they ask">Post for pickup…</button>
         </div>
         <details class="tx-sched-form">
           <summary class="tac-meta" style="cursor:pointer;">Schedule this report instead</summary>
@@ -1939,6 +1941,34 @@ table.prop-table td.now { background: var(--bg2); }
         <div id="tx-sched-list"><div class="tac-meta" style="padding:4px 0;">None</div></div>
         <div class="tac-section-hdr"><span>Sent from here</span><span></span></div>
         <div id="tx-log-list"><div class="tac-meta" style="padding:4px 0;">Nothing yet</div></div>
+      </div>
+    </div>
+    <div class="tac-view" id="tac-view-mail">
+      <div class="tac-toolbar">
+        <div class="pill active" data-mailview="for_me" onclick="setMailView('for_me', this)">For me <span id="mail-c-for_me"></span></div>
+        <div class="pill" data-mailview="holding" onclick="setMailView('holding', this)" title="Messages other stations left with you for someone else">Holding <span id="mail-c-holding"></span></div>
+        <div class="pill" data-mailview="posted" onclick="setMailView('posted', this)" title="Messages you stored in JS8Call for others to pick up">Posted <span id="mail-c-posted"></span></div>
+        <span id="mail-scope" style="display:flex;gap:4px;align-items:center;margin-left:auto;">
+          <div class="pill active" data-mailscope="me" onclick="setMailScope('me', this)">To me</div>
+          <div class="pill" data-mailscope="group" onclick="setMailScope('group', this)">Groups</div>
+          <select class="tac-input" id="mail-group" onchange="fetchMail()" style="display:none;"><option value="">all groups</option></select>
+        </span>
+      </div>
+      <div id="mail-body" style="flex:1;overflow-y:auto;padding:4px 8px;">
+        <div id="mail-offers"></div>
+        <div id="mail-list"><div class="tac-meta">Loading…</div></div>
+        <div class="tac-section-hdr"><span>Check for mail</span><span></span></div>
+        <div class="tx-row">
+          <input class="tac-input" id="mail-q-holder" placeholder="Callsign or @GROUP" style="width:130px;text-transform:uppercase;">
+          <button class="tac-btn tx-go" onclick="mailQuery(document.getElementById('mail-q-holder').value)" title="Sends HOLDER QUERY MSGS, after you confirm">QUERY MSGS…</button>
+        </div>
+        <div class="tac-section-hdr"><span>Post for pickup</span><span></span></div>
+        <div class="tx-row">
+          <input class="tac-input" id="mail-p-to" placeholder="Callsign or @GROUP" style="width:130px;text-transform:uppercase;">
+          <input class="tac-input" id="mail-p-text" placeholder="Message" style="flex:1;min-width:140px;text-transform:uppercase;">
+          <button class="tac-btn tx-go" onclick="mailPost(document.getElementById('mail-p-to').value, document.getElementById('mail-p-text').value)">Post…</button>
+        </div>
+        <div class="tac-meta" id="mail-path" style="margin-top:8px;"></div>
       </div>
     </div>
     <div class="tac-view" id="tac-view-qsy">
@@ -2571,7 +2601,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.7.2";
+const UI_VERSION = "0.8.0";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4314,6 +4344,7 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'prop')    await fetchProp();
     if (forceAll || _tacTab === 'send')    await loadTxTab();
     if (forceAll || _tacTab === 'qsy')     await fetchNets();
+    await fetchMail();
   } catch (e) {}
 }
 
@@ -4511,8 +4542,9 @@ async function reviewTx() {
 }
 
 function _txModalButtons(kind) {
-  document.getElementById('txm-send').textContent = kind === 'net' ? 'Change now' : 'Transmit now';
-  document.getElementById('txm-box').style.display = kind === 'net' ? 'none' : '';
+  document.getElementById('txm-send').textContent =
+    kind === 'net' ? 'Change now' : kind === 'post' ? 'Store in JS8Call' : 'Transmit now';
+  document.getElementById('txm-box').style.display = kind === 'tx' ? '' : 'none';
 }
 
 // Frequency / speed change confirmation (net switcher)
@@ -4577,6 +4609,7 @@ function closeTxModal(cancelled) {
 async function confirmTx(mode) {
   if (!_txPending) return;
   if (_txPending.kind === 'net') return confirmNet();
+  if (_txPending.kind === 'post') return confirmPost();
   ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = true);
   try {
     const r = await fetch(`${API}/api/tx/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -4664,10 +4697,152 @@ async function fetchTxLog() {
   el.innerHTML = rows.length ? rows.map(t => {
     const ok = t.result === 'sent';
     const state = !ok ? `<span style="color:var(--red)">${escHtml(t.result)}</span>`
-      : t.mode === 'box' ? 'put in JS8Call box' : t.mode === 'qsy' ? 'frequency change' : (t.keyed_at ? '<span style="color:var(--green)">keyed</span>' : 'sent to JS8Call');
+      : t.mode === 'box' ? 'put in JS8Call box' : t.mode === 'qsy' ? 'frequency change' : t.mode === 'post' ? 'stored for pickup' : (t.keyed_at ? '<span style="color:var(--green)">keyed</span>' : 'sent to JS8Call');
     return `<div class="tx-item"><div class="mono">${escHtml(t.text)}</div>
       <div class="tac-meta">${fmtAge(t.sent_at)} · ${state}${t.source !== 'composer' ? ' · ' + escHtml(t.source) : ''}</div></div>`;
   }).join('') : '<div class="tac-meta" style="padding:4px 0;">Nothing yet</div>';
+}
+
+// ── MAIL: JS8Call inbox (For me / Holding / Posted) ───────
+let _mailView = 'for_me';
+let _mailScope = 'me';
+let _mailData = null;
+
+function setMailView(v, el) {
+  _mailView = v;
+  document.querySelectorAll('[data-mailview]').forEach(p => p.classList.toggle('active', p === el));
+  document.getElementById('mail-scope').style.display = v === 'for_me' ? 'flex' : 'none';
+  fetchMail();
+}
+
+function setMailScope(sc, el) {
+  _mailScope = sc;
+  document.querySelectorAll('[data-mailscope]').forEach(p => p.classList.toggle('active', p === el));
+  document.getElementById('mail-group').style.display = sc === 'group' ? '' : 'none';
+  fetchMail();
+}
+
+async function fetchMail() {
+  const q = new URLSearchParams({ view: _mailView, scope: _mailScope });
+  const g = document.getElementById('mail-group');
+  if (_mailScope === 'group' && g && g.value) q.set('group', g.value);
+  let d;
+  try { const r = await fetch(`${API}/api/mail?${q}`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
+  _mailData = d;
+  const badge = document.getElementById('mail-badge');
+  const attention = d.counts.for_me_unread + d.counts.offers;
+  if (badge) { badge.textContent = attention; badge.classList.toggle('hidden', !attention); }
+  if (_tacTab === 'mail') renderMail();
+}
+
+function _mailCall(c) {
+  if (!c) return '<span class="tac-meta">?</span>';
+  if (c.startsWith('@')) return `<span class="event-call grp">${escHtml(c)}</span>`;
+  return `<span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(c)}')">${escHtml(c)}</span>`;
+}
+
+function renderMail() {
+  const d = _mailData;
+  if (!d) return;
+  document.getElementById('mail-c-for_me').textContent = d.counts.for_me ? `(${d.counts.for_me})` : '';
+  document.getElementById('mail-c-holding').textContent = d.counts.holding ? `(${d.counts.holding_waiting}/${d.counts.holding})` : '';
+  document.getElementById('mail-c-posted').textContent = d.counts.posted ? `(${d.counts.posted})` : '';
+  const gsel = document.getElementById('mail-group');
+  const cur = gsel.value;
+  gsel.innerHTML = '<option value="">all groups</option>' + d.groups.map(g => `<option ${g === cur ? 'selected' : ''}>${escHtml(g)}</option>`).join('');
+  document.getElementById('mail-path').textContent = d.error ? d.error : `Read-only view of ${d.inbox_path}`;
+
+  // Offers: other stations heard holding messages for me
+  document.getElementById('mail-offers').innerHTML = (_mailView === 'for_me' && d.offers.length)
+    ? `<div class="tac-section-hdr"><span>Waiting for you at other stations</span><span>${d.offers.length}</span></div>` +
+      d.offers.map(o => `<div class="held-card for-me"><div class="held-top">
+          ${_mailCall(o.holder)} <span class="held-route">holds</span> ${o.msg_id ? '#' + escHtml(o.msg_id) : 'a message'}
+          ${o.originator ? `<span class="held-route">from</span> ${_mailCall(o.originator)}` : ''}
+          <span class="tac-meta">${escHtml(o.status)} · ${fmtAge(o.last_at)}</span>
+          <button class="tac-btn tx-go" style="margin-left:auto;" onclick="mailQuery('${escHtml(o.holder)}', '${escHtml(o.msg_id || '')}')">Ask for it…</button>
+        </div>${o.body ? `<div class="held-body">${escHtml(o.body)}</div>` : ''}</div>`).join('')
+    : '';
+
+  const empty = { for_me: _mailScope === 'me' ? 'No messages addressed to you in JS8Call.' : 'No group messages.',
+                  holding: 'JS8Call is not holding anything for other stations.',
+                  posted: 'Nothing posted. Use "Post for pickup" below or on the Send tab.' }[_mailView];
+  document.getElementById('mail-list').innerHTML = d.items.length ? d.items.map(m => {
+    const status = _mailView === 'for_me'
+      ? (m.type === 'UNREAD' ? '<span class="team-reach recent">unread</span>' : '<span class="tac-meta">read</span>')
+      : (m.delivered
+          ? `<span class="team-reach">${m.picked_up_by.length ? 'picked up by ' + m.picked_up_by.map(escHtml).join(', ') : 'delivered'}</span>`
+          : '<span class="held-status announced">waiting</span>');
+    const route = _mailView === 'for_me'
+      ? `${_mailCall(m.from)} <span class="held-route">to</span> ${_mailCall(m.to)}`
+      : _mailView === 'holding'
+        ? `<span class="held-route">for</span> ${_mailCall(m.to)} <span class="held-route">from</span> ${_mailCall(m.from)}`
+        : `<span class="held-route">for</span> ${_mailCall(m.to)}`;
+    return `<div class="held-card ${m.type === 'UNREAD' ? 'for-me' : ''}"><div class="held-top">${route} ${status}
+        <span class="tac-meta" style="margin-left:auto;">${m.utc ? fmtAge(m.utc) : ''}</span></div>
+        <div class="held-body">${escHtml(m.text)}</div>
+        ${m.path && m.path !== m.from ? `<div class="held-steps">via ${escHtml(m.path)}</div>` : ''}</div>`;
+  }).join('') + (d.total > d.items.length ? `<div class="tac-meta">${d.total - d.items.length} older not shown</div>` : '')
+    : `<div class="empty-state">${empty}</div>`;
+}
+
+async function mailQuery(holder, msgId) {
+  holder = (holder || '').trim().toUpperCase();
+  if (!holder) { alert('Enter a callsign or @GROUP'); return; }
+  try {
+    const r = await fetch(`${API}/api/mail/prepare-query`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ holder, msg_id: msgId || null }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Cannot prepare'); return; }
+    openTxModal(j, null);
+  } catch (e) { alert('Could not reach the tracker'); }
+}
+
+async function mailPost(to, text) {
+  try {
+    const r = await fetch(`${API}/api/mail/prepare-post`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: (to || '').trim(), text: text || '' }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Cannot post'); return; }
+    _txPending = { token: j.token, expires_at: j.expires_at, kind: 'post' };
+    _txModalButtons('post');
+    document.getElementById('txm-title').textContent = j.title;
+    document.querySelector('#tx-modal .tx-modal-box > .tac-meta').textContent = 'JS8Call will store this, for pickup:';
+    document.getElementById('txm-onair').textContent = j.text;
+    document.getElementById('txm-meta').textContent = '';
+    const warns = [...(j.warnings || [])];
+    if (j.link.state !== 'ok') warns.push(_txLinkText(j.link)[0]);
+    document.getElementById('txm-warn').innerHTML = warns.map(escHtml).join('<br>');
+    document.getElementById('txm-err').textContent = '';
+    document.getElementById('txm-skip').style.display = 'none';
+    document.getElementById('txm-send').disabled = false;
+    document.getElementById('tx-modal').classList.add('visible');
+    _startTxCountdown();
+  } catch (e) { alert('Could not reach the tracker'); }
+}
+
+async function confirmPost() {
+  document.getElementById('txm-send').disabled = true;
+  try {
+    const r = await fetch(`${API}/api/mail/apply-post`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: _txPending.token }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { document.getElementById('txm-err').textContent = (typeof j.detail === 'string' ? j.detail : 'Post failed') + ' Cancel and try again.'; return; }
+    closeTxModal(false);
+    document.getElementById('mail-p-text').value = '';
+    setTimeout(fetchMail, 1500);     // JS8Call writes its inbox, then we read it
+    fetchTxLog();
+  } catch (e) { document.getElementById('txm-err').textContent = 'Could not reach the tracker.'; }
+}
+
+async function postReport() {
+  const body = collectTx();
+  try {
+    const r = await fetch(`${API}/api/tx/encode`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Not valid yet'); return; }
+    // Stored text is the report without the destination; JS8Call keeps "to" separately
+    mailPost(body.to, j.text.split(' ').slice(1).join(' '));
+  } catch (e) {}
 }
 
 // ── NET SWITCHER (QSY tab) ────────────────────────────────

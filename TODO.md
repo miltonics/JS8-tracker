@@ -23,7 +23,7 @@ Match their on-air formats for compatibility; write our own code.
 - [x] 9. Report composer: forms, preview, confirm-every-TX (server-side single-use token for the exact text), schedules that ask when due, TX log with keyed, link test (v0.7.0)
 - [x] 10. One-click resend request: AGN? on partial events, likely sender by audio offset, warnings for newer traffic / already asked (v0.7.1)
 - [x] 11. Net switcher: QSY tab, plans with UTC schedule / speed / offset / heartbeat, confirm-every-change, return at net end, read rig (v0.7.2)
-- [ ] 12. Store-and-forward inbox: For me / Holding / Posted
+- [x] 12. Store-and-forward inbox: Mail tab over JS8Call's inbox.db3 (read-only), offers with QUERY MSG, QUERY MSGS, post for pickup via INBOX.STORE_MESSAGE, all confirmed (v0.8.0)
 
 ## Done
 
