@@ -28,6 +28,7 @@ import holding
 import spaceweather
 import tx
 import nets
+import coverage
 from parsing import canonical_call
 from tactical_parser import extract_tactical
 
@@ -83,13 +84,16 @@ WEIGHT_CAP = 1.0
 
 def connect() -> sqlite3.Connection:
     """Open the tracker database. Reads DB_PATH at call time so tests can redirect it."""
-    return sqlite3.connect(DB_PATH)
+    return sqlite3.connect(DB_PATH, timeout=15)   # long ALL.TXT reads commit in batches; wait, don't fail
 
 
 def init_db() -> None:
     con = connect()
     try:
         cur = con.cursor()
+        # WAL: readers and writers stop blocking each other (the decode feed, lookups,
+        # space weather and the ALL.TXT reader all write). Persistent; a no-op once set.
+        cur.execute("PRAGMA journal_mode=WAL")
 
         # ---- Phase 1 table (unchanged) ----
         cur.execute("""
@@ -293,6 +297,7 @@ def init_db() -> None:
         spaceweather.init_schema(cur)
         tx.init_schema(cur)
         nets.init_schema(cur)
+        coverage.init_schema(cur)
 
         con.commit()
     finally:

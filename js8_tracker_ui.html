@@ -324,6 +324,25 @@ button:disabled { cursor: not-allowed; }
 .snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
 .snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
 
+/* Replies (Send tab) and Coverage tab */
+.rp-card { border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px; margin: 3px 0; background: var(--bg3); }
+.rp-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.rp-text { font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); }
+.rp-st { font-size: var(--fs-xs, 10px); padding: 0 5px; border-radius: 2px; border: 1px solid var(--border); }
+.rp-st.answered { color: var(--green); border-color: var(--green); }
+.rp-st.waiting { color: var(--amber, #e0a030); border-color: var(--amber, #e0a030); }
+.rp-st.none { color: var(--text-mute); }
+.rp-replies { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.rp-chip { font-family: var(--mono); font-size: var(--fs-sm); padding: 0 5px; border-radius: 2px; background: var(--bg2, #111); cursor: pointer; }
+.cov-hours { display: grid; grid-template-columns: 64px repeat(24, 1fr); gap: 1px; font-family: var(--mono); font-size: 10px; margin: 4px 0 8px; }
+.cov-hours div { text-align: center; padding: 2px 0; }
+.cov-hours .lbl { text-align: left; color: var(--text-mute); }
+.cov-tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: var(--fs-sm); }
+.cov-tbl th { text-align: left; color: var(--text-mute); font-weight: normal; border-bottom: 1px solid var(--border); padding: 2px 4px; position: sticky; top: 0; background: var(--bg2, #111); }
+.cov-tbl td { padding: 2px 4px; border-bottom: 1px solid rgba(128,128,128,0.12); }
+.cov-tbl td.num { text-align: right; }
+.cov-two { color: var(--green); } .cov-in { color: var(--text-mute); } .cov-out { color: var(--amber, #e0a030); }
+
 /* Map report toggle and markers */
 .map-reports-btn {
   font-size: 15px; line-height: 26px; text-align: center; display: block;
@@ -1889,6 +1908,7 @@ table.prop-table td.now { background: var(--bg2); }
       <div class="tac-tab"        data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
       <div class="tac-tab"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
       <div class="tac-tab"        data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
+      <div class="tac-tab"        data-tactab="coverage" onclick="switchTacTab('coverage')" title="Who hears you and who you hear: per station, grid and hour, both directions">Coverage</div>
       <div class="tac-tab"        data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
     </div>
     <div class="tac-view active" id="tac-view-digest">
@@ -1964,9 +1984,24 @@ table.prop-table td.now { background: var(--bg2); }
         </details>
         <div class="tac-section-hdr"><span>Scheduled</span><span id="tx-sched-count"></span></div>
         <div id="tx-sched-list"><div class="tac-meta" style="padding:4px 0;">None</div></div>
+        <div class="tac-section-hdr"><span>Replies to what you sent</span>
+          <label class="tac-meta" title="Also list SNR reports, auto replies and other sends that expect no answer"><input type="checkbox" id="rp-all" onchange="fetchReplies()"> all sends</label></div>
+        <div class="tac-meta" style="margin-bottom:2px;">Read from JS8Call's ALL.TXT, so sends made in JS8Call itself count too. "They hear you" is their report; "you hear" is your decode of their reply.</div>
+        <div id="rp-list"><div class="tac-meta" style="padding:4px 0;">Loading…</div></div>
         <div class="tac-section-hdr"><span>Sent from here</span><span></span></div>
         <div id="tx-log-list"><div class="tac-meta" style="padding:4px 0;">Nothing yet</div></div>
       </div>
+    </div>
+    <div class="tac-view" id="tac-view-coverage">
+      <div class="tac-toolbar">
+        <span class="tac-meta">Last</span>
+        <div class="pill" data-covdays="1" onclick="setCovDays(1, this)">24h</div>
+        <div class="pill active" data-covdays="7" onclick="setCovDays(7, this)">7d</div>
+        <div class="pill" data-covdays="30" onclick="setCovDays(30, this)">30d</div>
+        <div class="pill" data-covdays="365" onclick="setCovDays(365, this)">1y</div>
+        <select class="tac-input" id="cov-band" onchange="fetchCoverage()" style="margin-left:6px;"><option value="">all bands</option></select>
+      </div>
+      <div id="cov-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
     </div>
     <div class="tac-view" id="tac-view-mail">
       <div class="tac-toolbar">
@@ -2626,7 +2661,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.8.2";
+const UI_VERSION = "0.9.0";
 let _replayNow = null;
 
 function _nowMs() {
@@ -2656,7 +2691,8 @@ function fmtAge(ts) {
   const m = ageMinutes(ts);
   if (m < 1)  return 'now';
   if (m < 60) return `${Math.floor(m)}m ago`;
-  return `${Math.floor(m/60)}h ${Math.floor(m%60)}m ago`;
+  if (m < 2880) return `${Math.floor(m/60)}h ${Math.floor(m%60)}m ago`;
+  return `${Math.floor(m/1440)}d ago`;
 }
 
 function fmtTime(ts) {
@@ -4298,7 +4334,11 @@ function maybeRefreshGraph() {
 }
 
 // ── TACTICAL CONSOLE (DIGEST, INBOX, REPORTS, NETS) ───────
-let _tacTab = 'digest';
+// Last Tactical tab survives a reload; ?tab=coverage in the URL picks one
+let _tacTab = (() => {
+  const want = new URLSearchParams(location.search).get('tab') || localStorage.getItem('js8t_tac_tab') || 'digest';
+  return want;
+})();
 let _tacInboxKind = 'all';
 let _tacInboxCall = '';
 let _tacReportType = 'ALL';
@@ -4320,7 +4360,9 @@ function _tacQueryParams(extra = {}) {
 }
 
 function switchTacTab(tab) {
+  if (!document.getElementById('tac-view-' + tab)) tab = 'digest';
   _tacTab = tab;
+  try { localStorage.setItem('js8t_tac_tab', tab); } catch (e) {}
   document.querySelectorAll('.tac-tab').forEach(el => {
     el.classList.toggle('active', el.dataset.tactab === tab);
   });
@@ -4370,7 +4412,8 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'send')    await loadTxTab();
     if (forceAll || _tacTab === 'qsy')     await fetchNets();
     await fetchMail();
-    if (forceAll || _tacTab === 'send') await fetchSnrRecent();
+    if (forceAll || _tacTab === 'send') { await fetchSnrRecent(); await fetchReplies(); }
+    if (forceAll || _tacTab === 'coverage') await fetchCoverage();
   } catch (e) {}
 }
 
@@ -4809,6 +4852,88 @@ async function prepareSnr(kind) {
     if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Cannot prepare'); return; }
     openTxModal(j, null);
   } catch (e) { alert('Could not reach the tracker'); }
+}
+
+// ── REPLIES to what you sent (Send tab) ───────────────────
+function _snrTxt(n) { return n == null ? '–' : (n > 0 ? '+' : '') + n; }
+
+async function fetchReplies() {
+  const all = document.getElementById('rp-all')?.checked ? 'true' : 'false';
+  let d;
+  try { const r = await fetch(`${API}/api/replies?limit=25&all=${all}`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
+  const el = document.getElementById('rp-list');
+  if (!d.items.length) {
+    const sy = d.sync && d.sync.last;
+    el.innerHTML = `<div class="tac-meta" style="padding:4px 0;">${d.sync && d.sync.running && !sy ? 'Reading ALL.TXT for the first time (about 30 s)…' : sy && !sy.ok ? escHtml(sy.error) : 'No transmissions found yet'}</div>`;
+    return;
+  }
+  el.innerHTML = d.items.map(it => {
+    const st = it.status === 'answered' ? `<span class="rp-st answered">answered by ${it.answered_by}</span>`
+      : it.status === 'waiting' ? `<span class="rp-st waiting">waiting…</span>`
+      : it.status === 'no answer' ? `<span class="rp-st none">no answer</span>` : '';
+    const reps = it.replies.map(x => {
+      const tip = (x.text ? x.text + ' · ' : '') + `you hear them ${_snrTxt(x.you_hear_them)} · ${fmtAge(x.ts)}`;
+      const val = x.they_hear_you != null ? `hears you ${_snrTxt(x.they_hear_you)}` : (x.text ? escHtml(x.text.split(' ').slice(1).join(' ').slice(0, 30)) : '');
+      return `<span class="rp-chip" title="${escHtml(tip)}" onclick="selectStation('${escHtml(x.call)}')">${escHtml(x.call)} <span style="color:var(--text-mute)">${val}</span></span>`;
+    }).join('');
+    return `<div class="rp-card"><div class="rp-top"><span class="tac-meta">${escHtml(it.kind_label)}</span>
+        <span class="rp-text">${escHtml(it.text)}</span>${st}<span class="tac-meta" style="margin-left:auto;">${fmtAge(it.ts)}${it.band ? ' · ' + escHtml(it.band) : ''}</span></div>
+        ${reps ? `<div class="rp-replies">${reps}</div>` : ''}</div>`;
+  }).join('');
+}
+
+// ── COVERAGE tab: both directions per station, grid and hour ──
+let _covDays = 7;
+
+function setCovDays(n, el) {
+  _covDays = n;
+  document.querySelectorAll('[data-covdays]').forEach(p => p.classList.toggle('active', p === el));
+  fetchCoverage();
+}
+
+function _covCell(n, max, color) {
+  const a = max ? Math.min(1, n / max) : 0;
+  return `<div style="background:rgba(${color},${n ? 0.15 + 0.75 * a : 0});" title="${n} stations">${n || ''}</div>`;
+}
+
+async function fetchCoverage() {
+  const bandSel = document.getElementById('cov-band');
+  const q = new URLSearchParams({ days: _covDays });
+  if (bandSel.value) q.set('band', bandSel.value);
+  let d;
+  try { const r = await fetch(`${API}/api/coverage?${q}`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
+  const cur = bandSel.value;
+  bandSel.innerHTML = '<option value="">all bands</option>' + d.bands.map(b => `<option ${b === cur ? 'selected' : ''}>${escHtml(b)}</option>`).join('');
+  const body = document.getElementById('cov-body');
+  if (!d.stations.length) {
+    const sy = d.sync && d.sync.last;
+    body.innerHTML = `<div class="empty-state">${d.sync && d.sync.running && !sy ? 'Reading ALL.TXT for the first time (about 30 s)…' : 'Nothing in this window.'}</div>`;
+    return;
+  }
+  const t = d.totals;
+  const maxIn = Math.max(...d.hours.map(h => h.heard_here)), maxOut = Math.max(...d.hours.map(h => h.heard_you));
+  const hours = `<div class="cov-hours"><div class="lbl">UTC</div>${d.hours.map(h => `<div class="tac-meta">${String(h.hour).padStart(2, '0')}</div>`).join('')}
+      <div class="lbl" title="Distinct stations you decoded in that hour of the day">you hear</div>${d.hours.map(h => _covCell(h.heard_here, maxIn, '42,170,220')).join('')}
+      <div class="lbl" title="Distinct stations that reported an SNR for you (SNR replies, heartbeat acks)">hear you</div>${d.hours.map(h => _covCell(h.heard_you, maxOut, '220,150,40')).join('')}</div>`;
+  const cls = s => s === 'two-way' ? 'cov-two' : s === 'they hear you' ? 'cov-out' : 'cov-in';
+  const grids = d.grids.slice(0, 40).map(g => `<tr><td>${escHtml(g.grid)}</td><td class="num">${g.km ?? ''}</td>
+      <td class="num">${g.stations}</td><td class="num cov-two">${g.two_way || ''}</td><td class="num">${g.you_hear}</td><td class="num">${g.hears_you}</td>
+      <td class="num">${_snrTxt(g.in_median)}</td><td class="num">${_snrTxt(g.out_median)}</td></tr>`).join('');
+  const stations = d.stations.slice(0, 150).map(s => `<tr onclick="selectStation('${escHtml(s.call)}')" style="cursor:pointer;">
+      <td>${escHtml(s.call)}</td><td>${escHtml(s.grid || '')}</td><td class="num">${s.km ?? ''}</td><td class="${cls(s.status)}">${s.status}</td>
+      <td class="num" title="${s.heard_here.n} decodes, best ${_snrTxt(s.heard_here.best)}">${_snrTxt(s.heard_here.median)}</td>
+      <td class="num" title="${s.heard_you.n} reports, best ${_snrTxt(s.heard_you.best)}">${_snrTxt(s.heard_you.median)}</td>
+      <td class="num">${s.heard_you.n || ''}</td><td class="tac-meta">${fmtAge([s.heard_here.last, s.heard_you.last].filter(Boolean).sort().pop())}</td></tr>`).join('');
+  body.innerHTML = `
+    <div class="tac-meta" style="margin:2px 0 4px;"><span class="cov-two">${t['two-way']} two-way</span> ·
+      <span class="cov-out">${t['they hear you']} hear you only</span> · <span class="cov-in">${t['you hear them']} you hear only</span>.
+      "Hear you" needs a report back: send <b>@GHOSTNET SNR?</b> or heartbeats to fill it in.</div>
+    <div class="tac-section-hdr"><span>By hour of day</span><span class="tac-meta">stations</span></div>${hours}
+    <div class="tac-section-hdr"><span>By grid</span><span>${d.grids.length}</span></div>
+    <table class="cov-tbl"><tr><th>Grid</th><th>km</th><th>Stns</th><th>2-way</th><th>You hear</th><th>Hear you</th><th title="Median of your decodes">SNR in</th><th title="Median of their reports of you">SNR out</th></tr>${grids}</table>
+    <div class="tac-section-hdr"><span>By station</span><span>${d.stations.length}</span></div>
+    <table class="cov-tbl"><tr><th>Call</th><th>Grid</th><th>km</th><th>Status</th><th title="Median SNR of your decodes of them">You hear</th><th title="Median SNR they reported for you">Hears you</th><th>Reports</th><th>Last</th></tr>${stations}</table>
+    ${d.stations.length > 150 ? `<div class="tac-meta">${d.stations.length - 150} more not shown</div>` : ''}`;
 }
 
 // ── MAIL: JS8Call inbox (For me / Holding / Posted) ───────
@@ -5797,6 +5922,7 @@ async function pollAll() {
 loadSettings();
 initDragHandles();
 fetchAllBands();
+switchTacTab(_tacTab);      // restore the last Tactical tab (also loads it)
 pollAll();
 fetchProp();
 setInterval(() => { if (!_replayNow) fetchStatus();      }, POLL_STATUS_MS);

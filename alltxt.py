@@ -42,6 +42,7 @@ class LogMessage:
     missing: list[str]
     snr: Optional[int]
     transmitted: bool = False
+    raw: str = ""           # transmitted frame text as logged, spacing kept (frames join on it)
 
 
 def _iso(stamp: str) -> str:
@@ -80,7 +81,8 @@ def iter_messages(path: Path = DEFAULT_PATH, since: Optional[datetime] = None) -
             t = TX_RE.match(line)
             if t:
                 yield LogMessage(_iso(t.group(1)), re.sub(r"\s+", " ", t.group(3).replace("♢", "")).strip(),
-                                 freq_to_band_mhz(float(t.group(2))), [], None, transmitted=True)
+                                 freq_to_band_mhz(float(t.group(2))), [], None, transmitted=True,
+                                 raw=t.group(3).replace("♢", ""))
                 continue
             m = FRAME_RE.match(line)
             if not m:

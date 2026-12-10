@@ -37,8 +37,8 @@ Match their on-air formats for compatibility; write our own code.
 
 Rule still applies: nothing is transmitted, no frequency changed and nothing posted without a confirm dialog showing the exact text or change first.
 
-- [ ] 13. Reply tracking: link answers to the message that caused them (SNR?, QUERY MSGS, AGN?, report sends from the "Sent from here" log); "waiting / answered by N stations" per sent message with their SNR; receive-only logic on top of the existing TX log
-- [ ] 14. Coverage view: per grid, band and hour of day, both directions: heard here (decoded SNR) and heard you (SNR reported back, from reply tracking and "SNR +NN" reports); extends the Team tab's two-way / one-way idea to every station. Depends on 13
+- [x] 13. Reply tracking (v0.9.0, from ALL.TXT so JS8Call's own sends count): link answers to the message that caused them (SNR?, QUERY MSGS, AGN?, report sends from the "Sent from here" log); "waiting / answered by N stations" per sent message with their SNR; receive-only logic on top of the existing TX log
+- [x] 14. Coverage view (v0.9.0, Tactical > Coverage): per grid, band and hour of day, both directions: heard here (decoded SNR) and heard you (SNR reported back, from reply tracking and "SNR +NN" reports); extends the Team tab's two-way / one-way idea to every station. Depends on 13
 - [ ] 15. Watchlist and alerts: named callsigns, groups and keywords (e.g. KJ4MZ, EMERGENCY); flag in the header and Events list, optional sound, quiet by default
 - [ ] 16. MCForms / StatRep decoding, receive-only: read form definitions at runtime from the local js8spotter copy at /home/milton/radio/js8spotter-117/forms/ (MCF*.txt); do not copy or bundle GPL code. First step: look at MCF104.txt
 - [ ] 17. Net logging: one-button check-in log (who, when, report), export as text; reuse the digest export code

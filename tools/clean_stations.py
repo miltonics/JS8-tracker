@@ -18,7 +18,6 @@ Dry run by default. With --apply it first copies the database next to itself
 from __future__ import annotations
 
 import argparse
-import shutil
 import sqlite3
 import sys
 from datetime import datetime
@@ -146,8 +145,9 @@ def main() -> int:
             return 0
 
         backup = args.db.with_name(f"{args.db.name}.bak-{datetime.now():%Y%m%d-%H%M%S}")
+        with sqlite3.connect(backup) as dst:      # SQLite's backup copies the WAL too; a file copy may not
+            con.backup(dst)
         con.close()
-        shutil.copy2(args.db, backup)
         print(f"backup: {backup}")
         con = sqlite3.connect(args.db)
         counts = apply(con, merges, removes)

@@ -54,6 +54,8 @@ import cot
 import tx
 import nets
 import inbox
+import coverage
+import alltxt
 import geo
 import spaceweather
 from parsing import (
@@ -106,7 +108,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.8.2"
+BUILD_TAG = "js8-tracker-0.9.0"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -2933,9 +2935,24 @@ def _http_get_text(url: str) -> str:
 
 
 def refresh_space_weather() -> dict:
+    # Download everything before opening a write: a transaction held across
+    # slow HTTP calls blocks the decode feed and the ALL.TXT reader.
+    bodies: dict = {}
+    for url in (spaceweather.FLUX_URL, spaceweather.KP_NOW_URL, spaceweather.KP_3H_URL, spaceweather.OUTLOOK_URL):
+        try:
+            bodies[url] = _http_get_text(url)
+        except Exception as exc:
+            bodies[url] = exc
+
+    def get(url: str) -> str:
+        b = bodies[url]
+        if isinstance(b, Exception):
+            raise b
+        return b
+
     con = db.connect()
     try:
-        got = spaceweather.fetch_noaa(con.cursor(), _http_get_text)
+        got = spaceweather.fetch_noaa(con.cursor(), get)
         con.commit()
     finally:
         con.close()
@@ -2955,6 +2972,60 @@ def _space_weather_worker() -> None:
         except Exception as exc:
             print(f"[js8-tracker] space weather worker: {exc}", flush=True)
         time.sleep(SPACE_WEATHER_REFRESH_MIN * 60)
+
+
+# ---- Reply tracking and coverage, from ALL.TXT (receive-only) ----
+
+COVERAGE_SYNC_S = 60
+_coverage_state: dict = {"last": None, "running": False}
+
+
+def sync_coverage() -> dict:
+    my_call = _tx_context()[0]
+    _coverage_state["running"] = True
+    con = db.connect()
+    try:
+        r = coverage.sync(con, alltxt.DEFAULT_PATH, my_call)
+    except Exception as exc:          # keep the worker alive; report on the API
+        r = {"ok": False, "error": str(exc)}
+    finally:
+        con.close()
+        _coverage_state["running"] = False
+    r["at"] = datetime.now(timezone.utc).isoformat()
+    _coverage_state["last"] = r
+    if r.get("full"):
+        print(f"[js8-tracker] coverage: read ALL.TXT, {r.get('new_obs')} SNR readings, {r.get('new_sent')} transmissions", flush=True)
+    return r
+
+
+def _coverage_worker() -> None:
+    time.sleep(5)
+    while True:
+        sync_coverage()
+        time.sleep(COVERAGE_SYNC_S)
+
+
+@app.get("/api/replies")
+def api_replies(limit: int = Query(default=30, ge=1, le=200), all: bool = False) -> dict:
+    now = datetime.now(timezone.utc)
+    con = db.connect()
+    try:
+        items = coverage.replies(con.cursor(), _tx_context()[0], now, limit=limit, include_all=all)
+    finally:
+        con.close()
+    return {"items": items, "sync": _coverage_state}
+
+
+@app.get("/api/coverage")
+def api_coverage(days: float = Query(default=7, gt=0, le=3650), band: Optional[str] = None) -> dict:
+    my_call, my_grid = _tx_context()[:2]
+    con = db.connect()
+    try:
+        d = coverage.coverage(con.cursor(), my_call, my_grid, datetime.now(timezone.utc), days=days, band=band or None)
+    finally:
+        con.close()
+    d["sync"] = _coverage_state
+    return d
 
 
 class ManualSpaceWeather(BaseModel):
@@ -3255,6 +3326,7 @@ if __name__ == "__main__":
 
     threading.Thread(target=_assembler_expiry_worker, daemon=True, name="assembler-expiry").start()
     threading.Thread(target=_space_weather_worker, daemon=True, name="space-weather").start()
+    threading.Thread(target=_coverage_worker, daemon=True, name="coverage").start()
     threading.Thread(target=_cot_worker, daemon=True, name="cot-out").start()
     api_thread = threading.Thread(target=js8call_api_listener, daemon=True, name="js8call-api")
     api_thread.start()
