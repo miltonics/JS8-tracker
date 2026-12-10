@@ -32,3 +32,27 @@ Match their on-air formats for compatibility; write our own code.
 - [x] Graph view, POST /api/config, offline FCC/Canada lookups, start_radio.sh startup fix
 - [x] Replay flicker (confirmed gone 2026-12-10)
 - [x] v0.5.5 callsign/grid from the Settings panel
+
+## Next
+
+Rule still applies: nothing is transmitted, no frequency changed and nothing posted without a confirm dialog showing the exact text or change first.
+
+- [ ] 13. Reply tracking: link answers to the message that caused them (SNR?, QUERY MSGS, AGN?, report sends from the "Sent from here" log); "waiting / answered by N stations" per sent message with their SNR; receive-only logic on top of the existing TX log
+- [ ] 14. Coverage view: per grid, band and hour of day, both directions: heard here (decoded SNR) and heard you (SNR reported back, from reply tracking and "SNR +NN" reports); extends the Team tab's two-way / one-way idea to every station. Depends on 13
+- [ ] 15. Watchlist and alerts: named callsigns, groups and keywords (e.g. KJ4MZ, EMERGENCY); flag in the header and Events list, optional sound, quiet by default
+- [ ] 16. MCForms / StatRep decoding, receive-only: read form definitions at runtime from the local js8spotter copy at /home/milton/radio/js8spotter-117/forms/ (MCF*.txt); do not copy or bundle GPL code. First step: look at MCF104.txt
+- [ ] 17. Net logging: one-button check-in log (who, when, report), export as text; reuse the digest export code
+- [ ] 18. Local OSM tile cache: save tiles already viewed so the real map works offline; the vector offline map stays the fallback
+- [ ] 19. Health check page: JS8Call connected, decodes arriving, last decode time, rig frequency matches the active net plan
+- [ ] 20. Backup and restore: one command to save and restore the database and station_config.json (database is about 160 MB)
+- [ ] 21. Code split: UI into separate JS and CSS files, backend ingest and API into separate modules, keeping all tests passing
+- [ ] 22. VOACAP overlay via et-voacap (carried over from item 7)
+
+## Still to do on the air
+
+- [x] @GHOSTNET SNR? (2026-12-10)
+- [ ] AGN? on a partial message
+- [ ] QSY to 7.108 and Return
+- [ ] Post for pickup to own call (check JS8Call accepts INBOX.STORE_MESSAGE)
+- [ ] Report trial, JS8Call box half: compose, Put in JS8Call box, check the text appears in JS8Call
+- [ ] Report trial, Transmit half: compose, Review and transmit, confirm
