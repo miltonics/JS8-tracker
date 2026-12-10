@@ -2520,8 +2520,7 @@ const reportLayer = L.layerGroup().addTo(map);
 map.createPane('propCloud');
 map.getPane('propCloud').style.zIndex = 380;
 map.getPane('propCloud').style.pointerEvents = 'none';
-map.getPane('propCloud').style.filter = 'blur(10px)';
-const cloudRenderer = L.canvas({ pane: 'propCloud', padding: 0.5 });
+map.getPane('propCloud').style.filter = 'blur(6px)';
 const cloudLayer = L.layerGroup().addTo(map);
 
 // ── OFFLINE BASEMAP ───────────────────────────────────────
@@ -2686,7 +2685,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.1";
+const UI_VERSION = "0.9.2";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4927,25 +4926,85 @@ async function drawCloud() {
     bandSel.innerHTML = '<option value="">all bands</option>' + bands.map(b => `<option ${b === _cloud.band ? 'selected' : ''}>${escHtml(b)}</option>`).join('');
   }
   cloudLayer.clearLayers();
-  let shown = 0;
-  for (const s of d.stations) {
-    if (!s.grid) continue;
-    const ll = gridToLatLon(s.grid);
+  // Points: one per station with a grid and a value for this mode
+  const pts = [];
+  for (const st of d.stations) {
+    const ll = st.grid && gridToLatLon(st.grid);
     if (!ll) continue;
-    let color;
-    if (_cloud.mode === 'two') color = CLOUD_TWO[s.status];
-    else {
-      const v = _cloud.mode === 'in' ? s.heard_here.median : s.heard_you.median;
-      if (v == null) continue;
-      color = _cloudSnrColor(v);
-    }
-    // Radius ~ a 4-char grid square; more readings, a little bigger and denser
-    const n = _cloud.mode === 'out' ? s.heard_you.n : s.heard_here.n + s.heard_you.n;
-    L.circle(ll, { renderer: cloudRenderer, radius: 90000 + Math.min(60000, n * 4000), stroke: false,
-                   fillColor: color, fillOpacity: Math.min(0.55, 0.28 + n * 0.02), interactive: false }).addTo(cloudLayer);
-    shown++;
+    const v = _cloud.mode === 'in' ? st.heard_here.median : _cloud.mode === 'out' ? st.heard_you.median : st.status;
+    if (v == null) continue;
+    pts.push({ lat: ll[0], lon: ll[1], v, st });
   }
+  if (pts.length) drawCloudField(pts);
+  for (const p of pts) {          // the real readings, crisp on top of the blurred field
+    const c = _cloud.mode === 'two' ? CLOUD_TWO[p.v] : _cloudSnrColor(p.v);
+    const tip = _cloud.mode === 'two' ? `${p.st.call} · ${p.v}` :
+      `${p.st.call} ${p.st.grid} · ${_cloud.mode === 'in' ? 'you hear' : 'hears you'} ${_snrTxt(p.v)} (median of ${_cloud.mode === 'in' ? p.st.heard_here.n : p.st.heard_you.n})`;
+    L.circleMarker([p.lat, p.lon], { radius: 3, color: '#0b0f14', weight: 1, fillColor: c, fillOpacity: 1 })
+      .bindTooltip(tip, { direction: 'top' }).addTo(cloudLayer);
+  }
+  const shown = pts.length;
   drawCloudLegend(shown, d);
+}
+
+// Continuous SNR colour for the field, matching the legend's four bands
+const CLOUD_STOPS = [[-22, [239, 68, 68]], [-17.5, [245, 158, 11]], [-10.5, [212, 225, 87]], [-5, [34, 197, 94]]];
+function _cloudRgb(v) {
+  if (v <= CLOUD_STOPS[0][0]) return CLOUD_STOPS[0][1];
+  for (let i = 1; i < CLOUD_STOPS.length; i++) {
+    const [b, cb] = CLOUD_STOPS[i], [a, ca] = CLOUD_STOPS[i - 1];
+    if (v <= b) { const t = (v - a) / (b - a); return ca.map((x, k) => Math.round(x + (cb[k] - x) * t)); }
+  }
+  return CLOUD_STOPS[CLOUD_STOPS.length - 1][1];
+}
+const CLOUD_TWO_RGB = { 'two-way': [34, 197, 94], 'they hear you': [245, 158, 11], 'you hear them': [56, 189, 248] };
+const CLOUD_REACH_KM = 600;     // the field fades out this far from the nearest real station
+
+// Fill the area between stations: inverse-distance weighting of nearby stations,
+// computed per few pixels in the map's own projection, drawn as one image.
+function drawCloudField(pts) {
+  const Z = 5, STEP = 4;                         // fixed zoom for the raster; pixels per cell
+  const padDeg = CLOUD_REACH_KM / 111;
+  const lats = pts.map(p => p.lat), lons = pts.map(p => p.lon);
+  const n = Math.min(84, Math.max(...lats) + padDeg), so = Math.max(-84, Math.min(...lats) - padDeg);
+  let w = Math.min(...lons), e = Math.max(...lons);
+  const lonPad = padDeg / Math.max(0.2, Math.cos((n + so) / 2 * Math.PI / 180));
+  w = Math.max(-180, w - lonPad); e = Math.min(180, e + lonPad);
+  const tl = map.project([n, w], Z), br = map.project([so, e], Z);
+  const cols = Math.max(1, Math.ceil((br.x - tl.x) / STEP)), rows = Math.max(1, Math.ceil((br.y - tl.y) / STEP));
+  const cv = document.createElement('canvas');
+  cv.width = cols; cv.height = rows;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(cols, rows);
+  const R = CLOUD_REACH_KM, R2 = R * R;
+  const kmPerDegLat = 111.2;
+  for (let y = 0; y < rows; y++) {
+    const lat = map.unproject([tl.x, tl.y + (y + 0.5) * STEP], Z).lat;
+    const kmPerDegLon = kmPerDegLat * Math.cos(lat * Math.PI / 180);
+    for (let x = 0; x < cols; x++) {
+      const lon = map.unproject([tl.x + (x + 0.5) * STEP, tl.y], Z).lng;
+      let wsum = 0, vsum = 0, dmin2 = Infinity;
+      const cat = { 'two-way': 0, 'they hear you': 0, 'you hear them': 0 };
+      for (const p of pts) {
+        const dy = (p.lat - lat) * kmPerDegLat, dx = (p.lon - lon) * kmPerDegLon;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > R2) continue;
+        if (d2 < dmin2) dmin2 = d2;
+        const wt = 1 / (d2 + 2500);                // +50 km² softening: no spike at a station
+        if (_cloud.mode === 'two') cat[p.v] += wt; else { wsum += wt; vsum += wt * p.v; }
+      }
+      if (dmin2 === Infinity) continue;
+      let rgb;
+      if (_cloud.mode === 'two') rgb = CLOUD_TWO_RGB[Object.entries(cat).sort((a, b) => b[1] - a[1])[0][0]];
+      else rgb = _cloudRgb(vsum / wsum);
+      const fade = Math.pow(1 - Math.sqrt(dmin2) / R, 0.8);
+      const i = (y * cols + x) * 4;
+      img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2];
+      img.data[i + 3] = Math.round(150 * fade);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const bounds = L.latLngBounds(map.unproject(tl, Z), map.unproject([tl.x + cols * STEP, tl.y + rows * STEP], Z));
+  L.imageOverlay(cv.toDataURL(), bounds, { pane: 'propCloud', interactive: false, opacity: 1 }).addTo(cloudLayer);
 }
 
 function drawCloudLegend(shown, d) {
@@ -4961,7 +5020,7 @@ function drawCloudLegend(shown, d) {
     const hint = !shown && _cloud.mode === 'out' ? '<div style="color:var(--text-mute)">No reports yet: send @GHOSTNET SNR?</div>'
                : !shown ? '<div style="color:var(--text-mute)">Nothing in this window</div>' : '';
     div.innerHTML = `<span class="x" title="Turn the cloud off">×</span><b>${what}</b> · ${win}${_cloud.band ? ' · ' + escHtml(_cloud.band) : ''}
-      <div style="color:var(--text-mute)">${shown} stations by grid</div>${rows}${hint}`;
+      <div style="color:var(--text-mute)">${shown} stations · filled between, fades ${CLOUD_REACH_KM} km out</div>${rows}${hint}`;
     div.querySelector('.x').onclick = () => setCloud({ on: false });
     L.DomEvent.disableClickPropagation(div);
     return div;
