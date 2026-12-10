@@ -106,7 +106,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.8.1"
+BUILD_TAG = "js8-tracker-0.8.2"
 
 # Database pruning — old rows are deleted automatically in the background
 

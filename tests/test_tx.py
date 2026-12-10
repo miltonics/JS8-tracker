@@ -277,7 +277,15 @@ def test_snr_ask_and_tell(client, fake_js8, backend_module):
 def test_snr_refusals_and_warnings(client):
     a = client.post("/api/tx/prepare", json={"to": "K9DGY", "snr": "ask"}).json()
     assert a["text"] == "K9DGY SNR?" and any("not decoded" in w for w in a["warnings"])
-    for to, kind, why in (("K9DGY", "tell", "no decode"), ("@TEAM", "ask", "not a group"),
+    for to, kind, why in (("K9DGY", "tell", "no decode"), ("@TEAM", "tell", "not a group"),
                           ("KE8SWO", "ask", "your own"), ("NOPE", "ask", "not a callsign")):
         r = client.post("/api/tx/prepare", json={"to": to, "snr": kind})
         assert r.status_code == 422 and why in r.json()["detail"], to
+
+
+def test_snr_ask_a_group(client, fake_js8):
+    p = client.post("/api/tx/prepare", json={"to": "@ghostnet", "snr": "ask"}).json()
+    assert p["text"] == "@GHOSTNET SNR?" and p["source"] == "snr-ask:@GHOSTNET"
+    assert any("expect several replies" in w for w in p["warnings"])
+    client.post("/api/tx/send", json={"token": p["token"]})
+    assert json.loads(fake_js8.recvfrom(65535)[0])["value"] == "@GHOSTNET SNR?"

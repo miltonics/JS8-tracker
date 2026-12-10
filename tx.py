@@ -327,11 +327,18 @@ def format_snr(snr: int) -> str:
 
 
 def snr_plan(cur, call: str, kind: str, now: datetime, my_call: str = "") -> dict:
-    """kind 'ask': 'CALL SNR?' (JS8Call there answers automatically).
-    kind 'tell': 'CALL SNR -12' from the last decode we heard from that station."""
+    """kind 'ask': 'CALL SNR?' or '@GROUP SNR?' (JS8Call there answers automatically,
+    every group member that hears us). kind 'tell': 'CALL SNR -12' from the last
+    decode we heard from that station (one station only)."""
     call = (call or "").strip().upper()
+    is_group = bool(re.fullmatch(r"@[A-Z0-9/]{2,16}", call))
+    if is_group:
+        if kind == "tell":
+            raise TxError("an SNR report goes to one station, not a group")
+        return {"text": f"{call} SNR?", "heard": None, "age_min": None,
+                "warnings": [f"Every station in {call} that hears you answers; expect several replies over the next few minutes."]}
     if not looks_like_callsign(call):
-        raise TxError(f"'{call}' is not a callsign" + (" (SNR goes to one station, not a group)" if call.startswith("@") else ""))
+        raise TxError(f"'{call}' is not a callsign or @GROUP")
     if my_call and call == my_call.upper():
         raise TxError("that is your own callsign")
     cur.execute("""SELECT rx_snr, timestamp FROM events

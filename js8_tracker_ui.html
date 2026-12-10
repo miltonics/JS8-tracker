@@ -1925,12 +1925,13 @@ table.prop-table td.now { background: var(--bg2); }
       <div id="tx-body" style="flex:1;overflow-y:auto;padding:6px 8px;">
         <div class="tac-section-hdr" style="margin-top:0;"><span>SNR</span><span class="tac-meta" id="snr-heard-note"></span></div>
         <div class="tx-row">
-          <input class="tac-input" id="snr-to" list="snr-dest-list" placeholder="Callsign" style="width:110px;text-transform:uppercase;" oninput="snrToChanged()">
+          <select class="tac-input" id="snr-dest" onchange="snrDestChanged()" title="Group to ask, or Callsign… to type one"></select>
+          <input class="tac-input" id="snr-to" list="snr-dest-list" placeholder="Callsign" style="width:100px;text-transform:uppercase;display:none;" oninput="snrToChanged()">
           <datalist id="snr-dest-list"></datalist>
-          <button class="tac-btn tx-go" onclick="prepareSnr('ask')" title="Sends CALL SNR? (after you confirm). Their JS8Call answers with how it hears you.">SNR?…</button>
-          <button class="tac-btn tx-go" onclick="prepareSnr('tell')" title="Sends CALL SNR ±NN using your last decode of them (after you confirm)">Send their SNR…</button>
+          <button class="tac-btn tx-go" onclick="prepareSnr('ask')" title="Sends @GROUP SNR? or CALL SNR? (after you confirm). Each JS8Call that hears you answers with your SNR.">SNR?…</button>
+          <button class="tac-btn" id="snr-tell-btn" style="display:none;" onclick="prepareSnr('tell')" title="Sends CALL SNR ±NN using your last decode of them (after you confirm)">Send their SNR…</button>
         </div>
-        <div id="snr-recent" class="snr-recent"></div>
+        <div id="snr-recent" class="snr-recent" style="display:none;"></div>
         <div class="tac-section-hdr"><span>Report</span><span></span></div>
         <div class="tx-row">
           <label class="tx-lbl">To</label>
@@ -2625,7 +2626,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.8.1";
+const UI_VERSION = "0.8.2";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4610,7 +4611,7 @@ function openTxModal(j, scheduleId, label, due) {
   document.getElementById('txm-title').textContent = scheduleId
     ? `Scheduled report due${label ? ': ' + label : ''}. Transmit?`
     : isAgn ? `Ask ${j.call}${j.likely ? ' (likely sender)' : ''} to repeat?`
-    : (j.source || '').startsWith('snr-ask:') ? `Ask ${j.on_air.split(' ')[1]} for your SNR?`
+    : (j.source || '').startsWith('snr-ask:') ? `Ask ${j.on_air.split(' ')[1]} how they hear you?`
     : (j.source || '').startsWith('snr-tell:') ? `Send ${j.on_air.split(' ')[1]} their SNR?`
     : (j.source || '').startsWith('query:') ? 'Check for messages?' : 'Transmit this report?';
   document.getElementById('txm-onair').textContent = j.on_air;
@@ -4731,10 +4732,40 @@ async function fetchTxLog() {
   }).join('') : '<div class="tac-meta" style="padding:4px 0;">Nothing yet</div>';
 }
 
-// ── SNR quick row (Send tab) ──────────────────────────────
+// ── SNR quick row (Send tab): @GROUP SNR? by default, or a callsign ──
+const SNR_DEST_KEY = 'js8t_snr_dest';
+const SNR_CALL = '__call__';
 let _snrRecent = [];
 
+function _snrTarget() {
+  const d = document.getElementById('snr-dest').value;
+  return d === SNR_CALL ? (document.getElementById('snr-to').value || '').trim().toUpperCase() : d;
+}
+
+function fillSnrDest() {
+  const sel = document.getElementById('snr-dest');
+  const saved = localStorage.getItem(SNR_DEST_KEY) || '';
+  const cur = sel.value || saved;
+  const groups = [...new Set((_groups || []).map(g => g.name).filter(Boolean))];
+  if (cur && cur !== SNR_CALL && !groups.includes(cur)) groups.unshift(cur);
+  sel.innerHTML = groups.map(g => `<option value="${escHtml(g)}">${escHtml(g)}</option>`).join('') +
+    `<option value="${SNR_CALL}">Callsign…</option>`;
+  sel.value = cur && [...sel.options].some(o => o.value === cur) ? cur : (groups.includes('@GHOSTNET') ? '@GHOSTNET' : sel.options[0].value);
+  snrDestChanged(true);
+}
+
+function snrDestChanged(quiet) {
+  const d = document.getElementById('snr-dest').value;
+  const isCall = d === SNR_CALL;
+  try { localStorage.setItem(SNR_DEST_KEY, d); } catch (e) {}
+  ['snr-to', 'snr-tell-btn', 'snr-recent'].forEach(id =>
+    document.getElementById(id).style.display = isCall ? (id === 'snr-recent' ? 'flex' : '') : 'none');
+  if (isCall && !quiet) document.getElementById('snr-to').focus();
+  snrToChanged(true);
+}
+
 async function fetchSnrRecent() {
+  fillSnrDest();
   try {
     const r = await fetch(`${API}/api/tx/snr-recent?minutes=60`);
     if (!r.ok) return;
@@ -4756,16 +4787,21 @@ function renderSnrRecent() {
 function pickSnr(call) { document.getElementById('snr-to').value = call; renderSnrRecent(); }
 
 function snrToChanged(noRedraw) {
-  const call = (document.getElementById('snr-to').value || '').trim().toUpperCase();
+  const note = document.getElementById('snr-heard-note');
+  if (document.getElementById('snr-dest').value !== SNR_CALL) {
+    note.textContent = 'ask the group how it hears you';
+    return;
+  }
+  const call = _snrTarget();
   const s = _snrRecent.find(x => x.call === call);
-  document.getElementById('snr-heard-note').textContent = !call ? 'click a station heard in the last hour'
+  note.textContent = !call ? 'type a callsign, or click one heard in the last hour'
     : s ? `you hear ${call} at ${s.snr > 0 ? '+' : ''}${s.snr} dB, ${fmtAge(s.at)}` : `not decoded in the last hour`;
   if (!noRedraw) document.querySelectorAll('#snr-recent .snr-chip').forEach(c => c.classList.toggle('sel', c.firstChild.textContent === call));
 }
 
 async function prepareSnr(kind) {
-  const to = (document.getElementById('snr-to').value || '').trim().toUpperCase();
-  if (!to) { alert('Pick or type a callsign first'); return; }
+  const to = _snrTarget();
+  if (!to) { alert('Type a callsign first'); return; }
   try {
     const r = await fetch(`${API}/api/tx/prepare`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ to, snr: kind }) });
