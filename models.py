@@ -70,6 +70,9 @@ class ParsedEvent:
     # "" = whole message seen; otherwise comma list of start/middle/end.
     # None = not known (old rows, or the fallback path without frame flags).
     missing_parts: Optional[str] = None
+    # SNR at which this station decoded the message (JS8Call API), not a
+    # reported SNR from the text. None on older rows and the 2237 path.
+    rx_snr: Optional[int] = None
     tactical_type: Optional[str] = None
     priority: str = "normal"
 

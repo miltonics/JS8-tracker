@@ -1224,6 +1224,29 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 .tac-btn:hover { border-color: var(--cyan); color: var(--cyan); }
 .tac-btn.done { border-color: var(--green); color: var(--green); }
 .tac-btn.fail { border-color: var(--red); color: var(--red); }
+.team-card { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.team-card.reach-none { opacity: 0.6; }
+.team-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.team-name { color: var(--text-dim); font-size: var(--fs-sm); }
+.team-reach {
+  font-family: var(--mono); font-size: var(--fs-xs); padding: 0 5px; border-radius: 2px;
+  border: 1px solid var(--border2); color: var(--text-dim);
+}
+.team-reach.now    { border-color: var(--green); color: var(--green); }
+.team-reach.recent { border-color: var(--amber); color: var(--amber); }
+.team-remove { margin-left: auto; color: var(--text-dim); cursor: pointer; font-size: var(--fs-xs); }
+.team-remove:hover { color: var(--red); }
+.team-bands { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.team-band {
+  font-family: var(--mono); font-size: var(--fs-xs); padding: 1px 5px; border-radius: 2px;
+  background: var(--bg3); border: 1px solid var(--border2);
+}
+.team-band.two-way  { border-color: var(--green-dim); }
+.team-band.best { box-shadow: 0 0 0 1px var(--green) inset; }
+.team-band .arrow { color: var(--text-dim); }
+.team-band .stale { color: var(--text-dim); }
+.team-line { font-size: var(--fs-sm); margin-top: 3px; color: var(--text); overflow-wrap: anywhere; }
+.team-line b { color: var(--text-dim); font-weight: 400; margin-right: 4px; }
 .tac-btn {
   background: var(--bg3);
   border: 1px solid var(--border2);
@@ -1692,6 +1715,7 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
   <div id="station-detail">
     <div class="sd-header">
       <span class="sd-call" id="sd-callsign">—</span>
+      <button class="tac-btn" id="sd-team-btn" style="margin-left:auto;margin-right:8px;" onclick="toggleTeamFromDetail()">+ Team</button>
       <span class="sd-close" onclick="closeStationDetail()">✕ close</span>
     </div>
     <div class="sd-body" id="sd-body"></div>
@@ -1714,6 +1738,7 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       <div class="tac-tab"        data-tactab="inbox"   onclick="switchTacTab('inbox')">Inbox</div>
       <div class="tac-tab"        data-tactab="reports" onclick="switchTacTab('reports')">Reports</div>
       <div class="tac-tab"        data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
+      <div class="tac-tab"        data-tactab="team"    onclick="switchTacTab('team')">Team</div>
     </div>
     <div class="tac-view active" id="tac-view-digest">
       <div class="tac-toolbar" id="tac-export-bar">
@@ -1728,6 +1753,16 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       </div>
       <div id="tac-digest-body" style="flex:1;overflow-y:auto;">
         <div class="empty-state">Loading digest…</div>
+      </div>
+    </div>
+    <div class="tac-view" id="tac-view-team">
+      <div class="tac-toolbar">
+        <input class="tac-input" id="team-add-call" placeholder="Callsign" style="width:80px;" onkeydown="if(event.key==='Enter')addTeamMember()">
+        <input class="tac-input" id="team-add-name" placeholder="Name / role (optional)" style="flex:1;min-width:90px;" onkeydown="if(event.key==='Enter')addTeamMember()">
+        <button class="tac-btn" id="team-add-btn" onclick="addTeamMember()">Add</button>
+      </div>
+      <div id="team-list" style="flex:1;overflow-y:auto;">
+        <div class="empty-state">Loading team…</div>
       </div>
     </div>
     <div class="tac-view" id="tac-view-inbox">
@@ -3111,6 +3146,7 @@ let _detailCall = null;
 async function openStationDetail(call) {
   _detailCall = call;
   document.getElementById('sd-callsign').textContent = call;
+  _updateTeamButton();
   document.getElementById('sd-body').innerHTML = '<div class="empty-state">Loading…</div>';
   document.getElementById('station-detail').classList.add('visible');
 
@@ -3901,6 +3937,7 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'inbox')   await fetchTacInbox();
     if (forceAll || _tacTab === 'reports') await fetchTacReports();
     if (forceAll || _tacTab === 'nets')    await fetchTacNets();
+    await fetchTacTeam();
   } catch (e) {}
 }
 
@@ -3955,6 +3992,114 @@ function _updateTacBadge(summary) {
   badge.textContent = summary.emergency_count > 0 ? `!${summary.emergency_count}` : String(total);
   badge.classList.remove('hidden');
   badge.classList.toggle('emerg', (summary.emergency_count || 0) > 0);
+}
+
+// ── TEAM ROSTER ──────────────────────────────────────────
+let _teamData = [];
+let _teamCalls = new Set();
+
+async function fetchTacTeam() {
+  const r = await fetch(`${API}/api/team?minutes=${activeWindowMin || 360}`);
+  if (!r.ok) return;
+  _teamData = await r.json();
+  _teamCalls = new Set(_teamData.map(m => m.callsign));
+  _updateTeamButton();
+  renderTeam();
+}
+
+function _snrTxt(v) {
+  return (v === null || v === undefined) ? '' : `${v > 0 ? '+' : ''}${v}`;
+}
+
+function _minsTxt(m) {
+  if (m === null || m === undefined) return 'never';
+  if (m < 60) return `${m}m ago`;
+  if (m < 1440) return `${Math.floor(m / 60)}h ago`;
+  return `${Math.floor(m / 1440)}d ago`;
+}
+
+// One band chip: "40m ⇄ rx -12 / tx -08 · 5m" (rx = I hear them, tx = they hear me)
+function _teamBandChip(b, best) {
+  const arrow = b.path === 'two-way' ? '⇄' : (b.path === 'i-hear' ? '←' : '→');
+  const title = b.path === 'two-way' ? 'Heard both ways'
+    : (b.path === 'i-hear' ? 'You hear them; no report that they hear you' : 'They report hearing you; you have not decoded them');
+  const parts = [];
+  if (b.i_hear) parts.push(`rx ${_snrTxt(b.i_hear.snr) || '✓'}`);
+  if (b.hears_me) parts.push(`tx ${_snrTxt(b.hears_me.snr)}`);
+  const age = b.minutes_ago !== null && b.minutes_ago > 60 ? ` <span class="stale">· ${_minsTxt(b.minutes_ago)}</span>` : (b.minutes_ago !== null ? ` · ${_minsTxt(b.minutes_ago)}` : '');
+  return `<span class="team-band ${b.path} ${b.band === best ? 'best' : ''}" title="${escHtml(title)}">${escHtml(b.band === '?' ? 'band ?' : b.band)} <span class="arrow">${arrow}</span> ${escHtml(parts.join(' / '))}${age}</span>`;
+}
+
+function renderTeam() {
+  const el = document.getElementById('team-list');
+  if (!el) return;
+  if (!_teamData.length) {
+    el.innerHTML = '<div class="empty-state">No team members yet. Add a callsign above, or use "+ Team" on a station.</div>';
+    return;
+  }
+  const reachLbl = { now: 'reachable now', recent: 'heard in window', none: 'no path in window' };
+  el.innerHTML = _teamData.map(m => {
+    const call = escHtml(m.callsign);
+    const bands = m.bands.length
+      ? `<div class="team-bands">${m.bands.map(b => _teamBandChip(b, m.best_band)).join('')}</div>` : '';
+    const rep = (r, label) => r
+      ? `<div class="team-line"><b>${label} ${_minsTxt(Math.floor((Date.now() - new Date(r.timestamp)) / 60000))}</b>${escHtml(r.summary || r.raw_text)}</div>` : '';
+    const last = m.last_text
+      ? `<div class="team-line"><b>last</b>${escHtml(m.last_text)}</div>` : '';
+    return `<div class="team-card reach-${escHtml(m.reach)}">
+      <div class="team-top">
+        <span class="event-call src" style="cursor:pointer;" onclick="selectStation('${call}')">${call}</span>
+        ${m.name ? `<span class="team-name">${escHtml(m.name)}</span>` : ''}
+        <span class="team-reach ${escHtml(m.reach)}">${reachLbl[m.reach] || ''}</span>
+        ${m.grid ? `<span class="tac-meta">${escHtml(m.grid)}</span>` : ''}
+        <span class="tac-meta">heard ${_minsTxt(m.last_heard_minutes)}</span>
+        <span class="team-remove" title="Remove from team" onclick="removeTeamMember('${call}')">✕</span>
+      </div>
+      ${bands}
+      ${rep(m.checkin, 'check-in')}${rep(m.sitrep, 'SITREP')}
+      ${m.checkin || m.sitrep ? '' : last}
+    </div>`;
+  }).join('');
+}
+
+async function addTeamMember(call, name) {
+  const callEl = document.getElementById('team-add-call');
+  const nameEl = document.getElementById('team-add-name');
+  const btn = document.getElementById('team-add-btn');
+  call = (call || callEl.value).trim();
+  name = name !== undefined ? name : nameEl.value.trim();
+  if (!call) return;
+  const r = await fetch(`${API}/api/team`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ callsign: call, name: name || '' }),
+  });
+  if (!r.ok) {
+    _flashButton(btn, 'Not a call', 'fail');
+    return;
+  }
+  callEl.value = '';
+  nameEl.value = '';
+  await fetchTacTeam();
+}
+
+async function removeTeamMember(call) {
+  await fetch(`${API}/api/team/${encodeURIComponent(call)}`, { method: 'DELETE' });
+  await fetchTacTeam();
+}
+
+function _updateTeamButton() {
+  const btn = document.getElementById('sd-team-btn');
+  if (!btn || !_detailCall) return;
+  const on = _teamCalls.has(_detailCall);
+  btn.textContent = on ? '✓ Team' : '+ Team';
+  btn.classList.toggle('done', on);
+  btn.title = on ? 'On your team. Click to remove.' : 'Add to your team roster';
+}
+
+async function toggleTeamFromDetail() {
+  if (!_detailCall) return;
+  if (_teamCalls.has(_detailCall)) await removeTeamMember(_detailCall);
+  else await addTeamMember(_detailCall, '');
 }
 
 // ── DIGEST EXPORT (file + clipboard) ─────────────────────

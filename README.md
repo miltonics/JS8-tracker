@@ -25,6 +25,7 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
   - Adjustable time window
   - Drag-to-resize panels, collapsible panels, two-row header
   - Settings panel with font size, compact mode, connection fade
+  - Team roster: follow chosen stations, with last heard, latest check-in/SITREP and per-band reachability (two-way or one-way, with SNR)
   - Tactical digest export: copy to clipboard or save as .txt, reports only or the full log, with an option to replace callsigns with STN-n aliases
 
 ---

@@ -101,7 +101,8 @@ def init_db() -> None:
                 band TEXT,
                 tactical_type TEXT,
                 priority TEXT NOT NULL DEFAULT 'normal',
-                missing_parts TEXT
+                missing_parts TEXT,
+                rx_snr INTEGER
             )
         """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp DESC)")
@@ -112,6 +113,7 @@ def init_db() -> None:
             ("tactical_type", "TEXT"),
             ("priority", "TEXT DEFAULT 'normal'"),
             ("missing_parts", "TEXT"),
+            ("rx_snr", "INTEGER"),
         ]:
             try:
                 cur.execute(f"ALTER TABLE events ADD COLUMN {col[0]} {col[1]}")
@@ -121,6 +123,17 @@ def init_db() -> None:
             cur.execute("CREATE INDEX IF NOT EXISTS idx_events_band ON events(band)")
         except Exception:
             pass
+
+        # ---- Team roster: stations the operator chose to follow ----
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS team_members (
+                callsign TEXT PRIMARY KEY,
+                name TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                added_at TEXT NOT NULL
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_events_source ON events(source_station, timestamp)")
 
         # ---- Phase 2: stations ----
         cur.execute("""
@@ -642,15 +655,15 @@ def store_event(event: ParsedEvent) -> None:
             INSERT INTO events (
                 id, timestamp, raw_text, event_type, source_station, target_station,
                 group_name, snr, hearing_layer, confidence, grid_in_text, parser_note,
-                dial_freq_hz, band, tactical_type, priority, missing_parts
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                dial_freq_hz, band, tactical_type, priority, missing_parts, rx_snr
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             event.id, event.timestamp, event.raw_text, event.event_type,
             event.source_station, event.target_station, event.group_name,
             event.snr, event.hearing_layer, event.confidence,
             event.grid_in_text, event.parser_note,
             event.dial_freq_hz, event.band,
-            event.tactical_type, event.priority, event.missing_parts,
+            event.tactical_type, event.priority, event.missing_parts, event.rx_snr,
         ))
 
         # Phase 2: upsert station records

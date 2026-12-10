@@ -494,6 +494,7 @@ class AssembledMessage:
     speed: int
     frames: int
     missing: list[str]          # subset of ["start", "middle", "end"], in that order
+    rx_snr: Optional[int] = None  # mean decode SNR of the frames received
 
     @property
     def complete(self) -> bool:
@@ -512,6 +513,11 @@ class _OpenMessage:
     last_at: float
     missing_start: bool
     missing_middle: bool = False
+    snrs: list = None
+
+    def __post_init__(self) -> None:
+        if self.snrs is None:
+            self.snrs = []
 
     def finish(self, missing_end: bool) -> AssembledMessage:
         missing = []
@@ -524,7 +530,8 @@ class _OpenMessage:
         text = re.sub(r"\s+", " ", "".join(self.parts)).strip()
         return AssembledMessage(text=text[:FRAG_MAX_LEN], offset=self.offset, speed=self.speed,
                                 frames=sum(1 for p in self.parts if p != GAP_MARK),
-                                missing=missing)
+                                missing=missing,
+                                rx_snr=round(sum(self.snrs) / len(self.snrs)) if self.snrs else None)
 
 
 GAP_MARK = " … "
@@ -551,7 +558,7 @@ class FrameAssembler:
         return None
 
     def push(self, text: str, bits: int, offset: int, speed: Optional[int] = 0,
-             now: Optional[float] = None) -> list[AssembledMessage]:
+             now: Optional[float] = None, snr: Optional[int] = None) -> list[AssembledMessage]:
         now = time.time() if now is None else now
         speed = speed or 0
         text = text.replace("♢", "")
@@ -580,6 +587,8 @@ class FrameAssembler:
 
             msg.parts.append(text)
             msg.last_at = now
+            if isinstance(snr, (int, float)):
+                msg.snrs.append(snr)
 
             if bits & FRAME_LAST:
                 done.append(self._open.pop(key).finish(missing_end=False))

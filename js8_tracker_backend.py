@@ -50,6 +50,7 @@ from models import (
 )
 from digest_export import format_digest
 from parsing import (
+    canonical_call,
     AssembledMessage,
     FragmentBuffer,
     FrameAssembler,
@@ -96,7 +97,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.5.8"
+BUILD_TAG = "js8-tracker-0.5.9"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -749,6 +750,7 @@ def _store_assembled(msg: AssembledMessage, dial: Optional[int]) -> None:
         note_drop()
         return
     event.missing_parts = msg.missing_parts
+    event.rx_snr = msg.rx_snr
     if "start" in msg.missing:
         # The routing header was in the lost first frame, so any callsign the
         # classifier picked out of the middle of the text is a guess.
@@ -843,7 +845,7 @@ def _handle_js8call_api_packet(data: dict) -> None:
             now = utc_ms / 1000.0 if isinstance(utc_ms, (int, float)) else None
             for msg in _frame_assembler.push(
                 value, params["BITS"], int(params.get("OFFSET") or 0),
-                params.get("SPEED"), now=now,
+                params.get("SPEED"), now=now, snr=params.get("SNR"),
             ):
                 _store_assembled(msg, params.get("DIAL"))
             return
@@ -869,6 +871,8 @@ def _handle_js8call_api_packet(data: dict) -> None:
         event = classify_line(completed)
         if event is None:
             return
+        if ptype == "RX.DIRECTED" and isinstance(params.get("SNR"), (int, float)):
+            event.rx_snr = int(params["SNR"])
         # Attach frequency data from this packet
         dial = params.get("DIAL")
         if dial:
@@ -1808,6 +1812,167 @@ def api_tactical_digest(
         ],
         "monitoring": monitoring,
     }
+
+
+# ============================================================
+# Team roster
+# ============================================================
+
+TEAM_NOW_MINUTES = 60
+
+
+class TeamMemberIn(BaseModel):
+    callsign: str
+    name: str = ""
+    notes: str = ""
+
+
+def _minutes_ago(ts: Optional[str], now: datetime) -> Optional[int]:
+    if not ts:
+        return None
+    try:
+        return max(0, int((now - datetime.fromisoformat(ts)).total_seconds() // 60))
+    except ValueError:
+        return None
+
+
+def _team_member_status(cur: sqlite3.Cursor, call: str, my_call: str, minutes: int, now: datetime) -> dict:
+    """Last heard, latest check-in/SITREP and per-band reachability for one station."""
+    cutoff = (now - timedelta(minutes=minutes)).isoformat()
+    cur.execute("SELECT best_grid, best_grid_source, last_heard_at, last_band FROM stations WHERE callsign = ?",
+                (call,))
+    st = cur.fetchone()
+
+    # I hear them: anything they sent that this station decoded.
+    cur.execute("""
+        SELECT COALESCE(band, '?') AS band, MAX(timestamp) AS last_at, COUNT(*) AS n
+        FROM events WHERE source_station = ? AND timestamp >= ?
+        GROUP BY COALESCE(band, '?')
+    """, (call, cutoff))
+    rx = {r["band"]: dict(r) for r in cur.fetchall()}
+    for band, row in rx.items():
+        cur.execute("""
+            SELECT rx_snr FROM events
+            WHERE source_station = ? AND COALESCE(band, '?') = ? AND rx_snr IS NOT NULL AND timestamp >= ?
+            ORDER BY timestamp DESC LIMIT 1
+        """, (call, band, cutoff))
+        r = cur.fetchone()
+        row["snr"] = r["rx_snr"] if r else None
+
+    # They hear me: their SNR / heartbeat reports about my call.
+    cur.execute("""
+        SELECT COALESCE(band, '?') AS band, timestamp AS last_at, snr
+        FROM events
+        WHERE source_station = ? AND target_station = ? AND snr IS NOT NULL AND timestamp >= ?
+        ORDER BY timestamp DESC
+    """, (call, my_call, cutoff))
+    tx: dict[str, dict] = {}
+    for r in cur.fetchall():
+        tx.setdefault(r["band"], {"last_at": r["last_at"], "snr": r["snr"]})
+
+    bands = []
+    for band in sorted(set(rx) | set(tx), key=lambda b: (b == "?", b)):
+        hear, heard = rx.get(band), tx.get(band)
+        latest = max(x["last_at"] for x in (hear, heard) if x)
+        bands.append({
+            "band": band,
+            "i_hear": {"last_at": hear["last_at"], "snr": hear["snr"], "count": hear["n"]} if hear else None,
+            "hears_me": heard,
+            "path": "two-way" if hear and heard else ("i-hear" if hear else "hears-me"),
+            "minutes_ago": _minutes_ago(latest, now),
+        })
+
+    # Events with no band come from the old 2237-only path; only show them
+    # when there is nothing better.
+    if any(b["band"] != "?" for b in bands):
+        bands = [b for b in bands if b["band"] != "?"]
+
+    fresh = [b for b in bands if b["minutes_ago"] is not None and b["minutes_ago"] <= TEAM_NOW_MINUTES]
+    reach = "now" if fresh else ("recent" if bands else "none")
+    best = None
+    if bands:
+        best = sorted(bands, key=lambda b: (b["path"] != "two-way", b["minutes_ago"] or 0))[0]["band"]
+
+    def latest_report(types: tuple[str, ...]) -> Optional[dict]:
+        cur.execute(f"""
+            SELECT timestamp, report_type, summary, raw_text, grid FROM tactical_reports
+            WHERE from_call = ? AND report_type IN ({','.join('?' * len(types))})
+            ORDER BY timestamp DESC LIMIT 1
+        """, (call, *types))
+        r = cur.fetchone()
+        return dict(r) if r else None
+
+    cur.execute("SELECT timestamp, raw_text FROM events WHERE source_station = ? ORDER BY timestamp DESC LIMIT 1",
+                (call,))
+    last = cur.fetchone()
+    return {
+        "callsign": call,
+        "grid": st["best_grid"] if st else None,
+        "grid_source": st["best_grid_source"] if st else None,
+        "last_heard_at": st["last_heard_at"] if st else None,
+        "last_heard_minutes": _minutes_ago(st["last_heard_at"], now) if st else None,
+        "last_text": last["raw_text"] if last else None,
+        "last_text_at": last["timestamp"] if last else None,
+        "checkin": latest_report(("CHECK-IN",)),
+        "sitrep": latest_report(("SITREP",)),
+        "reach": reach,
+        "best_band": best,
+        "bands": bands,
+    }
+
+
+@app.get("/api/team")
+def api_team(minutes: int = Query(default=360, ge=1, le=10080)) -> list[dict]:
+    """Team roster with last heard, latest check-in/SITREP and per-band reachability."""
+    now = datetime.now(timezone.utc)
+    with STATUS_LOCK:
+        my_call = STATUS.get("my_call") or MYCALL
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        cur = con.cursor()
+        members = [dict(r) for r in cur.execute("SELECT * FROM team_members ORDER BY callsign").fetchall()]
+        out = []
+        for m in members:
+            status = _team_member_status(cur, m["callsign"], my_call, minutes, now)
+            status.update(name=m["name"], notes=m["notes"], added_at=m["added_at"])
+            out.append(status)
+    finally:
+        con.close()
+    order = {"now": 0, "recent": 1, "none": 2}
+    out.sort(key=lambda m: (order[m["reach"]], m["last_heard_minutes"] if m["last_heard_minutes"] is not None else 10**9))
+    return out
+
+
+@app.post("/api/team")
+def api_team_add(member: TeamMemberIn) -> dict:
+    """Add a station to the team, or update its name and notes."""
+    call = canonical_call(member.callsign)
+    if not call:
+        raise HTTPException(status_code=422, detail=f"'{member.callsign}' does not look like a callsign")
+    con = db.connect()
+    try:
+        con.execute("""
+            INSERT INTO team_members (callsign, name, notes, added_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(callsign) DO UPDATE SET name = excluded.name, notes = excluded.notes
+        """, (call, member.name.strip()[:60], member.notes.strip()[:500], utc_now()))
+        con.commit()
+    finally:
+        con.close()
+    return {"callsign": call, "name": member.name.strip()[:60], "notes": member.notes.strip()[:500]}
+
+
+@app.delete("/api/team/{callsign}")
+def api_team_remove(callsign: str) -> dict:
+    con = db.connect()
+    try:
+        n = con.execute("DELETE FROM team_members WHERE callsign = ?", (callsign.upper(),)).rowcount
+        con.commit()
+    finally:
+        con.close()
+    if not n:
+        raise HTTPException(status_code=404, detail=f"{callsign.upper()} is not on the team")
+    return {"removed": callsign.upper()}
 
 
 EXPORT_MAX_EVENTS = 20000
