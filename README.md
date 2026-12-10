@@ -26,6 +26,7 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
   - Drag-to-resize panels, collapsible panels, two-row header
   - Settings panel with font size, compact mode, connection fade
   - Team roster: follow chosen stations, with last heard, latest check-in/SITREP and per-band reachability (two-way or one-way, with SNR)
+  - Relay finder: for any station, which stations have been heard with both of you on the same band, ranked, with the JS8 relay address (R>X)
   - Tactical digest export: copy to clipboard or save as .txt, reports only or the full log, with an option to replace callsigns with STN-n aliases
 
 ---

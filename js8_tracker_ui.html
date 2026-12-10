@@ -1247,6 +1247,14 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 .team-band .stale { color: var(--text-dim); }
 .team-line { font-size: var(--fs-sm); margin-top: 3px; color: var(--text); overflow-wrap: anywhere; }
 .team-line b { color: var(--text-dim); font-weight: 400; margin-right: 4px; }
+.relay-direct { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.relay-row { padding: 4px 0; border-top: 1px solid var(--border); }
+.relay-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.relay-addr { font-family: var(--mono); font-size: var(--fs-sm); color: var(--cyan); user-select: all; }
+.relay-legs { display: flex; flex-direction: column; font-size: var(--fs-xs); color: var(--text-dim); margin-top: 2px; }
+.relay-ok { color: var(--green); font-family: var(--mono); }
+.relay-assumed { color: var(--amber); font-family: var(--mono); }
+.relay-none { color: var(--text-dim); }
 .tac-btn {
   background: var(--bg3);
   border: 1px solid var(--border2);
@@ -3156,9 +3164,65 @@ async function openStationDetail(call) {
     if (!r.ok) throw new Error('not found');
     const d = await r.json();
     renderStationDetail(d);
+    loadRelays(call);
   } catch(e) {
     document.getElementById('sd-body').innerHTML =
       '<div class="empty-state">Could not load station data</div>';
+  }
+}
+
+// ── RELAY FINDER ─────────────────────────────────────────
+// Direction text: "−12" confirmed with SNR, "✓" confirmed without SNR,
+// "?" assumed from the reverse direction, "—" not seen.
+function _relayDir(d) {
+  if (!d) return '<span class="relay-none">—</span>';
+  if (d.status === 'assumed') return '<span class="relay-assumed" title="Assumed: only the reverse direction was seen">?</span>';
+  return `<span class="relay-ok">${d.snr !== null && d.snr !== undefined ? _snrTxt(d.snr) : '✓'}</span>`;
+}
+
+function _relayRow(r) {
+  const s = r.send, v = r.receive;
+  return `<div class="relay-row">
+    <div class="relay-top">
+      <span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(r.relay)}')">${escHtml(r.relay)}</span>
+      <span class="team-band">${escHtml(r.band === '?' ? 'band ?' : r.band)}</span>
+      <span class="relay-addr" title="JS8 relay address">${escHtml(r.address)}</span>
+      <span class="tac-meta" style="margin-left:auto;" title="Directions confirmed by traffic, out of 4">${r.confirmed}/4 · ${fmtAge(r.last_at)}</span>
+    </div>
+    <div class="relay-legs">
+      <span title="Send: relay hears you, then target hears relay">send: relay hears you ${_relayDir(s.relay_hears_me)} · target hears relay ${_relayDir(s.target_hears_relay)}</span>
+      <span title="Receive: relay hears target, then you hear relay">receive: relay hears target ${_relayDir(v.relay_hears_target)} · you hear relay ${_relayDir(v.i_hear_relay)}</span>
+    </div>
+  </div>`;
+}
+
+async function loadRelays(call) {
+  const body = document.getElementById('sd-body');
+  if (!body || _detailCall !== call) return;
+  let box = document.getElementById('sd-relays');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'sd-relays';
+    box.className = 'sd-section';
+    body.appendChild(box);
+  }
+  box.innerHTML = '<div class="sd-section-title">Relay paths</div><div class="tac-meta">Looking…</div>';
+  try {
+    const r = await fetch(`${API}/api/relays/${encodeURIComponent(call)}?minutes=${activeWindowMin || 360}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    if (_detailCall !== call) return;
+    const direct = d.direct.length
+      ? d.direct.map(x => `<span class="team-band ${x.i_hear && x.hears_me && x.i_hear.status === 'confirmed' && x.hears_me.status === 'confirmed' ? 'two-way' : ''}">${escHtml(x.band === '?' ? 'band ?' : x.band)} you hear ${_relayDir(x.i_hear)} / hears you ${_relayDir(x.hears_me)}</span>`).join(' ')
+      : '<span class="tac-meta">No direct path in this window.</span>';
+    const relays = d.relays.length
+      ? d.relays.map(_relayRow).join('')
+      : '<div class="tac-meta">No station has been heard with both of you on the same band in this window.</div>';
+    box.innerHTML = `<div class="sd-section-title">Relay paths</div>
+      <div class="relay-direct"><span class="sd-label">Direct</span> ${direct}</div>
+      ${relays}`;
+  } catch (e) {
+    box.innerHTML = '<div class="sd-section-title">Relay paths</div><div class="tac-meta">Could not load relay paths.</div>';
   }
 }
 
@@ -4056,6 +4120,8 @@ function renderTeam() {
         <span class="team-remove" title="Remove from team" onclick="removeTeamMember('${call}')">✕</span>
       </div>
       ${bands}
+      ${m.relays && m.relays.length ? `<div class="team-line"><b>via</b>${m.relays.map(r =>
+        `<span class="relay-addr" title="${r.confirmed}/4 directions confirmed, ${escHtml(r.band)}">${escHtml(r.address)}</span>`).join(' ')}</div>` : ''}
       ${rep(m.checkin, 'check-in')}${rep(m.sitrep, 'SITREP')}
       ${m.checkin || m.sitrep ? '' : last}
     </div>`;

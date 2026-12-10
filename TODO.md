@@ -9,7 +9,7 @@ Match their on-air formats for compatibility; write our own code.
 - [x] 1. Incomplete-message flag: frame-flag reassembly per audio offset, missing_parts column, "partial" badge and filter (v0.5.6)
 - [x] 2. Digest export: Copy / Save .txt, Reports or Full log, "No callsigns" swaps calls for STN-n and cuts grids to 4 chars (v0.5.7)
 - [x] 3. Team roster: Tactical > Team tab and "+ Team" on station detail; last heard, latest check-in/SITREP, per-band two-way / one-way with decode and report SNR (v0.5.9)
-- [ ] 4. Relay finder: for a station you can't hear, who heard both of you
+- [x] 4. Relay finder: "Relay paths" on station detail, "via" on Team cards; per band, each direction confirmed or assumed, R>X address (v0.6.0)
 
 ## Later: receive-only
 

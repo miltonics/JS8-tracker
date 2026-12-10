@@ -49,6 +49,7 @@ from models import (
     utc_now,
 )
 from digest_export import format_digest
+from relay_finder import Hear, HearingGraph, find_relays
 from parsing import (
     canonical_call,
     AssembledMessage,
@@ -97,7 +98,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.5.9"
+BUILD_TAG = "js8-tracker-0.6.0"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -1921,6 +1922,62 @@ def _team_member_status(cur: sqlite3.Cursor, call: str, my_call: str, minutes: i
     }
 
 
+# ============================================================
+# Relay finder
+# ============================================================
+
+def load_hearing_graph(cur: sqlite3.Cursor, my_call: str, minutes: int) -> HearingGraph:
+    """Who heard whom, per band, from traffic inside the window."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    records: list[Hear] = []
+    cur.execute("""
+        SELECT source_station, target_station, COALESCE(band, '?') AS band, timestamp,
+               snr, rx_snr, event_type, parser_note
+        FROM events
+        WHERE source_station IS NOT NULL AND timestamp >= ?
+    """, (cutoff,))
+    for r in cur.fetchall():
+        src, dst, band, ts = r["source_station"], r["target_station"], r["band"], r["timestamp"]
+        # we decoded it, so we heard the sender
+        records.append(Hear(my_call, src, band, ts, r["rx_snr"]))
+        if not dst:
+            continue
+        et = r["event_type"]
+        if et in ("heartbeat_report", "snr_report") and r["snr"] is not None:
+            records.append(Hear(src, dst, band, ts, r["snr"]))       # "A: B SNR -10" (not "SNR?")
+        elif et in ("directed_hearing", "directed_ack"):
+            records.append(Hear(src, dst, band, ts, None))
+            note = r["parser_note"] or ""
+            if et == "directed_hearing" and note.startswith("also heard:"):
+                for extra in note[len("also heard:"):].split():
+                    records.append(Hear(src, extra, band, ts, None))
+    return HearingGraph(records)
+
+
+@app.get("/api/relays/{callsign}")
+def api_relays(
+    callsign: str,
+    minutes: int = Query(default=360, ge=1, le=10080),
+    band: Optional[str] = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> dict:
+    """Direct path to a station and ranked relay candidates, per band."""
+    target = canonical_call(callsign)
+    if not target:
+        raise HTTPException(status_code=422, detail=f"'{callsign}' does not look like a callsign")
+    with STATUS_LOCK:
+        my_call = STATUS.get("my_call") or MYCALL
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        graph = load_hearing_graph(con.cursor(), my_call, minutes)
+    finally:
+        con.close()
+    result = find_relays(graph, my_call, target, band=band or None, limit=limit)
+    result["window_minutes"] = minutes
+    return result
+
+
 @app.get("/api/team")
 def api_team(minutes: int = Query(default=360, ge=1, le=10080)) -> list[dict]:
     """Team roster with last heard, latest check-in/SITREP and per-band reachability."""
@@ -1932,10 +1989,18 @@ def api_team(minutes: int = Query(default=360, ge=1, le=10080)) -> list[dict]:
     try:
         cur = con.cursor()
         members = [dict(r) for r in cur.execute("SELECT * FROM team_members ORDER BY callsign").fetchall()]
+        graph = load_hearing_graph(cur, my_call, minutes) if members else None
         out = []
         for m in members:
             status = _team_member_status(cur, m["callsign"], my_call, minutes, now)
             status.update(name=m["name"], notes=m["notes"], added_at=m["added_at"])
+            # Suggest relays for anyone without a two-way path inside the last hour.
+            direct_now = any(b["path"] == "two-way" and (b["minutes_ago"] or 0) <= TEAM_NOW_MINUTES
+                             for b in status["bands"])
+            status["relays"] = [] if direct_now else [
+                {"relay": r["relay"], "band": r["band"], "address": r["address"], "confirmed": r["confirmed"]}
+                for r in find_relays(graph, my_call, m["callsign"], limit=3)["relays"]
+            ]
             out.append(status)
     finally:
         con.close()
