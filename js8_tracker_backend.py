@@ -108,7 +108,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.0"
+BUILD_TAG = "js8-tracker-0.9.3"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -2380,7 +2380,7 @@ def api_tx_send(body: TxSendIn) -> dict:
     """Redeem a confirm token: send exactly the prepared text to JS8Call."""
     now = datetime.now(timezone.utc)
     try:
-        pending = tx_pending.take(body.token, now)
+        pending = tx_pending.take(body.token, now, kind="tx")
     except tx.TxError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     msg_type = "TX.SEND_MESSAGE" if body.mode == "send" else "TX.SET_TEXT"
@@ -2591,7 +2591,7 @@ def api_mail_prepare_post(body: MailPostIn) -> dict:
 def api_mail_apply_post(body: MailApplyIn) -> dict:
     now = datetime.now(timezone.utc)
     try:
-        pending = tx_pending.take(body.token, now)
+        pending = tx_pending.take(body.token, now, kind="post")
     except tx.TxError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     pl = pending.payload or {}
@@ -2769,12 +2769,67 @@ def api_nets_prepare(body: NetPrepareIn) -> dict:
             "rig": rig, "warnings": warnings, "group_name": plan.get("group_name"), "notes": plan.get("notes")}
 
 
+class QsyIn(BaseModel):
+    freq: str
+
+
+@app.post("/api/rig/prepare-qsy")
+def api_rig_prepare_qsy(body: QsyIn) -> dict:
+    """A by-hand frequency change (offset and speed stay as they are), as a
+    confirm token for /api/nets/apply. Changes nothing."""
+    now = datetime.now(timezone.utc)
+    try:
+        hz = nets.parse_freq(body.freq)
+    except nets.NetError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    rig = _read_rig(1.5)
+    con = db.connect()
+    try:
+        session = nets.get_session(con.cursor())
+    finally:
+        con.close()
+    ch = nets.changes({"dial_hz": hz}, rig)
+    token, exp = tx_pending.add(f"QSY {nets.fmt_mhz(hz)}", now, "net:manual", {"action": "manual", "dial_hz": hz})
+    warnings = []
+    if js8call_link()["state"] != "ok":
+        warnings.append("JS8Call link is not OK; the change may not arrive.")
+    if not ch:
+        warnings.append("Already there: nothing would change.")
+    if session and not session.get("return_handled"):
+        warnings.append("A net switch is active; its Return will still go back to the frequency from before the net.")
+    return {"kind": "net", "token": token, "expires_at": exp.isoformat(),
+            "title": f"Change frequency to {nets.fmt_mhz(hz)} ({nets.ham_band(hz)})?",
+            "changes": ch, "rig": rig, "warnings": warnings}
+
+
+@app.get("/api/rig/recent")
+def api_rig_recent() -> dict:
+    con = db.connect()
+    try:
+        return {"items": nets.recent_freqs(con.cursor())}
+    finally:
+        con.close()
+
+
+@app.delete("/api/rig/recent/{dial_hz}")
+def api_rig_recent_delete(dial_hz: int) -> dict:
+    con = db.connect()
+    try:
+        gone = nets.forget_freq(con.cursor(), dial_hz)
+        con.commit()
+    finally:
+        con.close()
+    if not gone:
+        raise HTTPException(status_code=404, detail="not in the list")
+    return {"ok": True}
+
+
 @app.post("/api/nets/apply")
 def api_nets_apply(body: NetApplyIn) -> dict:
     """Redeem a confirm token: send RIG.SET_FREQ / MODE.SET_SPEED, record the session."""
     now = datetime.now(timezone.utc)
     try:
-        pending = tx_pending.take(body.token, now)
+        pending = tx_pending.take(body.token, now, kind="net")
     except tx.TxError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     pl = pending.payload or {}
@@ -2791,16 +2846,19 @@ def api_nets_apply(body: NetApplyIn) -> dict:
             send_js8call("MODE.SET_SPEED", "", {"SPEED": int(pl["speed"])})
     except tx.TxError as exc:
         error = str(exc)
-    desc = (f"{'QSY' if pl['action'] == 'switch' else 'Return'} to {nets.fmt_mhz(pl['dial_hz'])}"
+    desc = (f"{'Return' if pl['action'] == 'return' else 'QSY'} to {nets.fmt_mhz(pl['dial_hz'])}"
             + (f" offset {pl['offset_hz']}" if pl.get("offset_hz") is not None else "")
             + (f" {nets.SPEED_NAMES[pl['speed']]}" if pl.get("speed") is not None else ""))
     con = db.connect()
     try:
         cur = con.cursor()
-        plan = _plan(cur, pl["plan_id"])
+        manual = pl["action"] == "manual"          # by hand: no net plan, no session
+        plan = {"id": "manual", "name": "by hand"} if manual else _plan(cur, pl["plan_id"])
         tx.log_tx(cur, now, f"{desc} ({plan['name']})", "qsy", f"net:{plan['id']}",
                   "sent" if error is None else f"error: {error}")
-        if error is None:
+        if error is None and manual:
+            nets.remember_freq(cur, pl["dial_hz"], now)
+        elif error is None:
             if pl["action"] == "switch":
                 nets.start_session(cur, plan, rig_before, now)
                 nets.mark_handled(cur, plan["id"], pl.get("occurrence"), now)

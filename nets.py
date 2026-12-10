@@ -42,6 +42,7 @@ def ham_band(hz: Optional[int]) -> Optional[str]:
 
 
 def init_schema(cur: sqlite3.Cursor) -> None:
+    cur.execute(RECENT_SCHEMA)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS net_plans (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -253,3 +254,45 @@ def plan_summary(p: dict, now: datetime) -> dict:
     return {**p, "band": ham_band(p["dial_hz"]), "dial_mhz": fmt_mhz(p["dial_hz"]),
             "speed_name": SPEED_NAMES.get(p["speed"]) if p.get("speed") is not None else None,
             "next_start": nxt.isoformat() if nxt and p.get("enabled") else None}
+
+
+# ---- Manual frequency change (click the frequency under your callsign) ----
+
+RECENT_SCHEMA = """CREATE TABLE IF NOT EXISTS qsy_recent (
+    dial_hz INTEGER PRIMARY KEY, used_at TEXT NOT NULL)"""
+RECENT_KEEP = 12
+
+
+def parse_freq(text: str) -> int:
+    """'7.108' (MHz), '7108' (kHz) or '7108000' (Hz) -> Hz, inside an amateur band."""
+    t = re.sub(r"\s+", "", str(text or "")).lower()
+    unit = None
+    for suffix, u in (("mhz", "mhz"), ("khz", "khz"), ("hz", "hz")):
+        if t.endswith(suffix):
+            t, unit = t[: -len(suffix)], u
+            break
+    try:
+        v = float(t.replace(",", "."))
+    except ValueError:
+        raise NetError(f"'{text}' is not a frequency; try 7.108 (MHz) or 7108 (kHz)")
+    if unit is None:
+        unit = "mhz" if v < 1000 else "khz" if v < 1_000_000 else "hz"
+    hz = int(round(v * {"mhz": 1e6, "khz": 1e3, "hz": 1}[unit]))
+    if not ham_band(hz):
+        raise NetError(f"{fmt_mhz(hz)} is not inside an amateur band")
+    return hz
+
+
+def remember_freq(cur: sqlite3.Cursor, hz: int, now: datetime) -> None:
+    cur.execute("INSERT OR REPLACE INTO qsy_recent (dial_hz, used_at) VALUES (?, ?)", (int(hz), now.isoformat()))
+    cur.execute("""DELETE FROM qsy_recent WHERE dial_hz NOT IN
+                   (SELECT dial_hz FROM qsy_recent ORDER BY used_at DESC LIMIT ?)""", (RECENT_KEEP,))
+
+
+def recent_freqs(cur: sqlite3.Cursor) -> list[dict]:
+    rows = cur.execute("SELECT dial_hz, used_at FROM qsy_recent ORDER BY used_at DESC").fetchall()
+    return [{"dial_hz": hz, "mhz": fmt_mhz(hz), "band": ham_band(hz), "used_at": at} for hz, at in rows]
+
+
+def forget_freq(cur: sqlite3.Cursor, hz: int) -> bool:
+    return cur.execute("DELETE FROM qsy_recent WHERE dial_hz = ?", (int(hz),)).rowcount > 0

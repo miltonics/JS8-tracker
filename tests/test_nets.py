@@ -189,3 +189,59 @@ def test_apply_without_js8call(client, backend_module, monkeypatch):
     assert any("link" in w for w in p["warnings"])
     assert client.post("/api/nets/apply", json={"token": p["token"]}).status_code == 502
     assert client.get("/api/nets/plans").json()["session"] is None
+
+
+# ---- By-hand frequency change from the station card ----
+
+def test_parse_freq():
+    assert nets.parse_freq("7.108") == 7_108_000
+    assert nets.parse_freq("7108") == 7_108_000
+    assert nets.parse_freq("7108000") == 7_108_000
+    assert nets.parse_freq("14.078 MHz") == 14_078_000
+    assert nets.parse_freq("3578 khz") == 3_578_000
+    assert nets.parse_freq("7108000hz") == 7_108_000
+    for bad in ("", "abc", "12", "7.5", "100"):          # 12, 7.5 and 100 MHz are in no amateur band
+        with pytest.raises(nets.NetError):
+            nets.parse_freq(bad)
+
+
+def test_manual_qsy_confirm_apply_and_remember(client, fake_js8, backend_module):
+    with backend_module.STATUS_LOCK:
+        backend_module.STATUS.update(current_dial_freq_hz=7_107_000, current_offset=2203, current_speed=0)
+    p = client.post("/api/rig/prepare-qsy", json={"freq": "7.108"}).json()
+    assert p["kind"] == "net" and p["title"] == "Change frequency to 7.108 MHz (40m)?"
+    assert [c["what"] for c in p["changes"]] == ["Dial"]            # offset and speed stay
+    assert fake_js8.received() == []                               # preparing changes nothing
+    assert client.get("/api/rig/recent").json()["items"] == []
+    # a frequency token can't transmit or post, and is left usable after the refusal
+    r = client.post("/api/tx/send", json={"token": p["token"]})
+    assert r.status_code == 409 and "frequency change" in r.json()["detail"]
+    assert client.post("/api/mail/apply-post", json={"token": p["token"]}).status_code == 409
+    assert fake_js8.received() == []
+    assert client.post("/api/nets/apply", json={"token": p["token"]}).status_code == 200
+    got = [(m["type"], {k: v for k, v in m.get("params", {}).items() if k != "_ID"}) for m in fake_js8.received()]
+    assert got == [("RIG.SET_FREQ", {"DIAL": 7_108_000})]          # dial only: no OFFSET, no SPEED
+    assert client.post("/api/nets/apply", json={"token": p["token"]}).status_code == 409    # single use
+    log = client.get("/api/tx/log").json()[0]
+    assert log["mode"] == "qsy" and log["text"] == "QSY to 7.108 MHz (by hand)" and log["source"] == "net:manual"
+    assert client.get("/api/nets/plans").json()["session"] is None                       # no net session started
+    rec = client.get("/api/rig/recent").json()["items"]
+    assert [r["dial_hz"] for r in rec] == [7_108_000] and rec[0]["band"] == "40m"
+    assert client.delete("/api/rig/recent/7108000").status_code == 200
+    assert client.get("/api/rig/recent").json()["items"] == []
+    assert client.delete("/api/rig/recent/7108000").status_code == 404
+
+
+def test_manual_qsy_refuses_out_of_band(client):
+    r = client.post("/api/rig/prepare-qsy", json={"freq": "12.000"})
+    assert r.status_code == 422 and "amateur band" in r.json()["detail"]
+
+
+def test_recent_list_keeps_newest(cur):
+    from datetime import timedelta
+    t0 = datetime(2026, 12, 10, tzinfo=timezone.utc)
+    for i in range(nets.RECENT_KEEP + 3):
+        nets.remember_freq(cur, 7_000_000 + i * 1000, t0 + timedelta(minutes=i))
+    nets.remember_freq(cur, 7_000_000, t0 + timedelta(hours=1))      # used again: back to the top
+    got = [r["dial_hz"] for r in nets.recent_freqs(cur)]
+    assert len(got) == nets.RECENT_KEEP and got[0] == 7_000_000

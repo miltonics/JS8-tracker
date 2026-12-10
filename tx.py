@@ -165,6 +165,14 @@ class Pending:
     payload: Optional[dict] = None      # what a non-text action (a QSY) will do
 
 
+KIND_WORDS = {"tx": "a transmission", "net": "a frequency change", "post": "posting a message"}
+
+
+def token_kind(source: str) -> str:
+    """'net:...' -> frequency change, 'post' -> post for pickup, anything else transmits."""
+    return "net" if source.startswith("net:") else "post" if source == "post" else "tx"
+
+
 class PendingStore:
     """Single-use tokens: the text the operator saw is the text that is sent."""
 
@@ -183,8 +191,13 @@ class PendingStore:
             self._items[token] = Pending(text, exp, source, payload)
         return token, exp
 
-    def take(self, token: str, now: datetime) -> Pending:
+    def take(self, token: str, now: datetime, kind: Optional[str] = None) -> Pending:
+        """Redeem a token. With `kind`, a token of another kind is refused and left
+        unused: a transmit confirmation can't change frequency or post, and the reverse."""
         with self._lock:
+            p = self._items.get(token or "")
+            if p is not None and kind is not None and token_kind(p.source) != kind:
+                raise TxError(f"that confirmation is for {KIND_WORDS[token_kind(p.source)]}, not {KIND_WORDS[kind]}")
             p = self._items.pop(token or "", None)
         if p is None:
             raise TxError("this confirmation was already used or never existed; review the message again")

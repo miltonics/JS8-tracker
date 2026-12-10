@@ -324,6 +324,23 @@ button:disabled { cursor: not-allowed; }
 .snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
 .snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
 
+/* Frequency under your callsign: click to change */
+.my-freq-click { color: var(--cyan); font-size: var(--fs-sm); cursor: pointer; display: inline-block;
+                 border-bottom: 1px dashed transparent; }
+.my-freq-click:hover { border-bottom-color: var(--cyan); }
+.my-freq-click:empty::after { content: 'set frequency…'; color: var(--text-mute); }
+.qsy-box { margin-top: 4px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg3); }
+.qsy-close { margin-left: auto; cursor: pointer; color: var(--text-mute); padding: 0 4px; }
+.qsy-close:hover { color: var(--text); }
+.qsy-recent { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px; }
+.qsy-chip { display: inline-flex; align-items: center; font-family: var(--mono); font-size: var(--fs-sm);
+            border: 1px solid var(--border); border-radius: 3px; background: var(--bg2, #111); }
+.qsy-chip .go { padding: 1px 6px; cursor: pointer; color: var(--text); }
+.qsy-chip .go:hover { color: var(--cyan); }
+.qsy-chip .x { padding: 1px 5px; cursor: pointer; color: var(--text-mute); border-left: 1px solid var(--border); }
+.qsy-chip .x:hover { color: var(--red, #e05050); }
+.qsy-chip.cur { border-color: var(--cyan); }
+
 /* Propagation cloud (Prop tab switch, legend on the map) */
 .cloud-bar { flex-wrap: wrap; gap: 4px; }
 .cloud-switch { display: flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--text); cursor: pointer; margin-right: 4px; }
@@ -1834,7 +1851,17 @@ table.prop-table td.now { background: var(--bg2); }
     <div id="mystation-card">
       <div class="mystation-call" id="my-call">—</div>
       <div class="mystation-meta" id="my-meta">local station</div>
-      <div class="mystation-meta" id="my-freq" style="color:var(--cyan);font-size:var(--fs-sm);"></div>
+      <div class="mystation-meta my-freq-click" id="my-freq" onclick="toggleQsyBox()" title="Change frequency (you confirm before anything changes)"></div>
+      <div id="qsy-box" class="qsy-box" style="display:none;">
+        <div class="tx-row" style="margin:4px 0;">
+          <input class="tac-input" id="qsy-freq" placeholder="7.108 or 7108" style="width:110px;"
+                 onkeydown="if(event.key==='Enter')prepareManualQsy(this.value); if(event.key==='Escape')toggleQsyBox(false)">
+          <button class="tac-btn tx-go" onclick="prepareManualQsy(document.getElementById('qsy-freq').value)">Change…</button>
+          <span class="qsy-close" onclick="toggleQsyBox(false)" title="Close">✕</span>
+        </div>
+        <div id="qsy-recent" class="qsy-recent"></div>
+        <div class="tac-meta">MHz, kHz or Hz. Only the dial moves; offset and speed stay.</div>
+      </div>
     </div>
     <div id="group-strip"></div>
     <div id="group-detail">
@@ -2685,7 +2712,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.2";
+const UI_VERSION = "0.9.3";
 let _replayNow = null;
 
 function _nowMs() {
@@ -2900,6 +2927,7 @@ async function fetchStatus() {
     }
     const freqEl = document.getElementById('my-freq');
     if (freqEl) {
+      _curDialHz = d.current_dial_freq_hz || null;
       if (d.current_dial_freq_hz) {
         const mhz = (d.current_dial_freq_hz / 1_000_000).toFixed(3);
         const band = d.current_band ? ` · ${d.current_band}` : '';
@@ -4878,6 +4906,42 @@ async function prepareSnr(kind) {
   } catch (e) { alert('Could not reach the tracker'); }
 }
 
+// ── FREQUENCY CHANGE from the station card (confirmed like every change) ──
+let _curDialHz = null;
+
+function toggleQsyBox(show) {
+  const box = document.getElementById('qsy-box');
+  const open = show === undefined ? box.style.display === 'none' : show;
+  box.style.display = open ? '' : 'none';
+  if (open) { fetchQsyRecent(); setTimeout(() => document.getElementById('qsy-freq').focus(), 0); }
+}
+
+async function fetchQsyRecent() {
+  let d;
+  try { const r = await fetch(`${API}/api/rig/recent`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
+  document.getElementById('qsy-recent').innerHTML = d.items.length ? d.items.map(f =>
+    `<span class="qsy-chip ${f.dial_hz === _curDialHz ? 'cur' : ''}">
+       <span class="go" onclick="prepareManualQsy('${f.dial_hz}hz')" title="Change to ${escHtml(f.mhz)} (${escHtml(f.band || '')})">${escHtml(f.mhz.replace(' MHz', ''))}</span>
+       <span class="x" onclick="forgetQsy(${f.dial_hz})" title="Remove from the list">×</span></span>`).join('')
+    : '<span class="tac-meta">Frequencies you change to are remembered here.</span>';
+}
+
+async function forgetQsy(hz) {
+  try { await fetch(`${API}/api/rig/recent/${hz}`, { method: 'DELETE' }); } catch (e) {}
+  fetchQsyRecent();
+}
+
+async function prepareManualQsy(freq) {
+  if (!String(freq || '').trim()) { document.getElementById('qsy-freq').focus(); return; }
+  try {
+    const r = await fetch(`${API}/api/rig/prepare-qsy`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ freq: String(freq) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Cannot change frequency'); return; }
+    openNetModal(j, null);
+  } catch (e) { alert('Could not reach the tracker'); }
+}
+
 // ── PROPAGATION CLOUD on the map (switched from the Prop tab) ──
 const CLOUD_KEY = 'js8t_prop_cloud';
 let _cloud = Object.assign({ on: false, mode: 'in', hours: 6, band: '' },
@@ -5306,7 +5370,10 @@ async function confirmNet() {
     if (!r.ok) { document.getElementById('txm-err').textContent = (typeof j.detail === 'string' ? j.detail : 'Change failed') + ' Cancel and try again.'; return; }
     closeTxModal(false);
     document.getElementById('qsy-rig').textContent = _rigText(j.rig);
-    fetchNets(); fetchTxLog();
+    if (j.rig && j.rig.dial_hz) _curDialHz = j.rig.dial_hz;
+    document.getElementById('qsy-freq').value = '';
+    toggleQsyBox(false);
+    fetchNets(); fetchTxLog(); fetchStatus();
   } catch (e) { document.getElementById('txm-err').textContent = 'Could not reach the tracker.'; }
 }
 

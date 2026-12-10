@@ -132,6 +132,7 @@ def test_post_for_pickup(client, fake_js8):
     assert p["kind"] == "post" and p["to"] == "K9DGY" and p["text"] == "MEET AT 18Z"
     # a post token can't transmit, and a transmit token can't post
     assert client.post("/api/nets/apply", json={"token": p["token"]}).status_code == 409
+    assert client.post("/api/tx/send", json={"token": p["token"]}).status_code == 409
     p = client.post("/api/mail/prepare-post", json={"to": "K9DGY", "text": "MEET AT 18Z"}).json()
     t = client.post("/api/tx/prepare", json={"to": "@TEAM", "report_type": "CHECKIN", "values": {"S": "GOOD"}}).json()
     assert client.post("/api/mail/apply-post", json={"token": t["token"]}).status_code == 409
