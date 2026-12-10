@@ -161,7 +161,8 @@ def round_trips(text: str) -> bool:
 class Pending:
     text: str
     expires: datetime
-    source: str = "composer"            # composer | schedule:<id>
+    source: str = "composer"            # composer | schedule:<id> | agn:<event> | net-hb:<plan> | net:<action>
+    payload: Optional[dict] = None      # what a non-text action (a QSY) will do
 
 
 class PendingStore:
@@ -173,12 +174,13 @@ class PendingStore:
         self._lock = threading.Lock()
         self._items: dict[str, Pending] = {}
 
-    def add(self, text: str, now: datetime, source: str = "composer") -> tuple[str, datetime]:
+    def add(self, text: str, now: datetime, source: str = "composer",
+            payload: Optional[dict] = None) -> tuple[str, datetime]:
         token = secrets.token_urlsafe(16)
         exp = now + self.TTL
         with self._lock:
             self._items = {k: v for k, v in self._items.items() if v.expires > now}
-            self._items[token] = Pending(text, exp, source)
+            self._items[token] = Pending(text, exp, source, payload)
         return token, exp
 
     def take(self, token: str, now: datetime) -> Pending:

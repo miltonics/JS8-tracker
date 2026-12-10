@@ -1873,6 +1873,7 @@ table.prop-table td.now { background: var(--bg2); }
       <div class="tac-tab"        data-tactab="held"    onclick="switchTacTab('held')" title="Messages stations are holding for others (store and forward)">Held</div>
       <div class="tac-tab"        data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
       <div class="tac-tab"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
+      <div class="tac-tab"        data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
     </div>
     <div class="tac-view active" id="tac-view-digest">
       <div class="tac-toolbar" id="tac-export-bar">
@@ -1938,6 +1939,34 @@ table.prop-table td.now { background: var(--bg2); }
         <div id="tx-sched-list"><div class="tac-meta" style="padding:4px 0;">None</div></div>
         <div class="tac-section-hdr"><span>Sent from here</span><span></span></div>
         <div id="tx-log-list"><div class="tac-meta" style="padding:4px 0;">Nothing yet</div></div>
+      </div>
+    </div>
+    <div class="tac-view" id="tac-view-qsy">
+      <div class="tac-toolbar">
+        <span class="tac-meta" id="qsy-rig">Rig: …</span>
+        <button class="tac-btn" style="margin-left:auto;" onclick="readRig()" title="Ask JS8Call for dial, offset and speed (read-only)">Read rig</button>
+      </div>
+      <div id="qsy-body" style="flex:1;overflow-y:auto;padding:6px 8px;">
+        <div id="qsy-session"></div>
+        <div class="tac-section-hdr"><span>Nets</span><span id="qsy-count"></span></div>
+        <div id="qsy-list"><div class="tac-meta">Loading…</div></div>
+        <details id="qsy-form-wrap" class="tx-sched-form">
+          <summary class="tac-meta" style="cursor:pointer;" id="qsy-form-title">Add a net</summary>
+          <input type="hidden" id="qsy-id">
+          <div class="tx-row"><label class="tx-lbl">Name</label><input class="tac-input" id="qsy-name" placeholder="GhostNet 40m" style="flex:1;"></div>
+          <div class="tx-row"><label class="tx-lbl">Group</label><input class="tac-input" id="qsy-group" placeholder="@GHOSTNET (optional)" style="width:120px;text-transform:uppercase;"></div>
+          <div class="tx-row"><label class="tx-lbl">Dial MHz</label><input class="tac-input" id="qsy-dial" placeholder="7.078" style="width:90px;">
+            <button class="tac-btn" onclick="qsyUseRig()" title="Fill in what the rig is on now">Use current</button></div>
+          <div class="tx-row"><label class="tx-lbl">Offset Hz</label><input class="tac-input" id="qsy-offset" type="number" placeholder="leave" style="width:70px;">
+            <label class="tx-lbl">Speed</label><select class="tac-input" id="qsy-speed"><option value="">leave</option><option>SLOW</option><option>NORMAL</option><option>FAST</option><option>TURBO</option><option>ULTRA</option></select></div>
+          <div class="tx-row"><label class="tx-lbl">Days</label><span id="qsy-days"></span></div>
+          <div class="tx-row"><label class="tx-lbl">Start UTC</label><input class="tac-input" id="qsy-start" placeholder="HH:MM, blank = by hand" style="width:140px;">
+            <label class="tx-lbl">Length min</label><input class="tac-input" id="qsy-duration" type="number" placeholder="stay" style="width:60px;"></div>
+          <div class="tx-row"><label class="tx-lbl">Heartbeat</label><input class="tac-input" id="qsy-hb" type="number" placeholder="none" style="width:60px;"> <span class="tac-meta">min (asks each time)</span></div>
+          <div class="tx-row"><input class="tac-input" id="qsy-notes" placeholder="Notes (optional)" style="flex:1;"></div>
+          <div class="tx-row"><button class="tac-btn" onclick="saveNetPlan()">Save net</button><button class="tac-btn" onclick="resetNetForm()">Clear</button></div>
+          <div class="tac-meta">When a net starts, this page asks before changing frequency, and asks again at its end to go back. Nothing changes while the page is closed.</div>
+        </details>
       </div>
     </div>
     <div class="tac-view" id="tac-view-prop">
@@ -2542,7 +2571,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.7.1";
+const UI_VERSION = "0.7.2";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4284,6 +4313,7 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'held')    await fetchTacHeld();
     if (forceAll || _tacTab === 'prop')    await fetchProp();
     if (forceAll || _tacTab === 'send')    await loadTxTab();
+    if (forceAll || _tacTab === 'qsy')     await fetchNets();
   } catch (e) {}
 }
 
@@ -4480,8 +4510,45 @@ async function reviewTx() {
   } catch (e) {}
 }
 
-function openTxModal(j, scheduleId, label) {
-  _txPending = { token: j.token, expires_at: j.expires_at, scheduleId };
+function _txModalButtons(kind) {
+  document.getElementById('txm-send').textContent = kind === 'net' ? 'Change now' : 'Transmit now';
+  document.getElementById('txm-box').style.display = kind === 'net' ? 'none' : '';
+}
+
+// Frequency / speed change confirmation (net switcher)
+function openNetModal(j, due) {
+  _txPending = { token: j.token, expires_at: j.expires_at, kind: 'net', due };
+  _txModalButtons('net');
+  document.getElementById('txm-title').textContent = j.title;
+  document.querySelector('#tx-modal .tx-modal-box > .tac-meta').textContent = 'JS8Call will change:';
+  document.getElementById('txm-onair').textContent = j.changes.length
+    ? j.changes.map(c => `${c.what.padEnd(7)} ${c.from}  →  ${c.to}`).join('\n') : '(nothing to change)';
+  document.getElementById('txm-meta').textContent = [j.group_name, j.notes].filter(Boolean).join(' · ');
+  document.getElementById('txm-warn').innerHTML = (j.warnings || []).map(escHtml).join('<br>');
+  document.getElementById('txm-err').textContent = '';
+  document.getElementById('txm-skip').style.display = due ? '' : 'none';
+  document.getElementById('txm-send').disabled = false;
+  document.getElementById('tx-modal').classList.add('visible');
+  _startTxCountdown();
+}
+
+function _startTxCountdown() {
+  clearInterval(_txCountdown);
+  _txCountdown = setInterval(() => {
+    if (!_txPending) { clearInterval(_txCountdown); return; }
+    const left = Math.round((new Date(_txPending.expires_at) - Date.now()) / 1000);
+    if (left <= 0) {
+      clearInterval(_txCountdown);
+      document.getElementById('txm-err').textContent = 'This confirmation expired. Cancel and try again.';
+      ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = true);
+    }
+  }, 1000);
+}
+
+function openTxModal(j, scheduleId, label, due) {
+  _txPending = { token: j.token, expires_at: j.expires_at, scheduleId, due };
+  _txModalButtons('tx');
+  document.querySelector('#tx-modal .tx-modal-box > .tac-meta').textContent = 'JS8Call will send this on air:';
   const isAgn = (j.source || '').startsWith('agn:');
   document.getElementById('txm-title').textContent = scheduleId
     ? `Scheduled report due${label ? ': ' + label : ''}. Transmit?`
@@ -4493,22 +4560,15 @@ function openTxModal(j, scheduleId, label) {
   if (!j.band) warns.push('Band unknown: check JS8Call is on the frequency you want.');
   document.getElementById('txm-warn').innerHTML = warns.map(escHtml).join('<br>');
   document.getElementById('txm-err').textContent = '';
-  document.getElementById('txm-skip').style.display = scheduleId ? '' : 'none';
+  document.getElementById('txm-skip').style.display = (scheduleId || due) ? '' : 'none';
   ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = false);
   document.getElementById('tx-modal').classList.add('visible');
-  clearInterval(_txCountdown);
-  _txCountdown = setInterval(() => {
-    const left = Math.round((new Date(_txPending.expires_at) - Date.now()) / 1000);
-    if (left <= 0) {
-      clearInterval(_txCountdown);
-      document.getElementById('txm-err').textContent = 'This confirmation expired. Cancel and review again.';
-      ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = true);
-    }
-  }, 1000);
+  _startTxCountdown();
 }
 
 function closeTxModal(cancelled) {
   if (cancelled && _txPending && _txPending.scheduleId) _txSnoozed[_txPending.scheduleId] = Date.now() + 5 * 60000;
+  if (cancelled && _txPending && _txPending.due) _netSnoozed[_dueKey(_txPending.due)] = Date.now() + 5 * 60000;
   _txPending = null;
   clearInterval(_txCountdown);
   document.getElementById('tx-modal').classList.remove('visible');
@@ -4516,6 +4576,7 @@ function closeTxModal(cancelled) {
 
 async function confirmTx(mode) {
   if (!_txPending) return;
+  if (_txPending.kind === 'net') return confirmNet();
   ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = true);
   try {
     const r = await fetch(`${API}/api/tx/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -4533,6 +4594,14 @@ async function confirmTx(mode) {
 }
 
 async function skipTxSchedule() {
+  if (_txPending && _txPending.due) {
+    const d = _txPending.due;
+    await fetch(`${API}/api/nets/skip`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan_id: d.plan_id, action: d.action, occurrence: d.occurrence || null }) });
+    closeTxModal(false);
+    fetchNets();
+    return;
+  }
   if (!_txPending || !_txPending.scheduleId) return;
   await fetch(`${API}/api/tx/schedule/${_txPending.scheduleId}/skip`, { method: 'POST' });
   closeTxModal(false);
@@ -4595,10 +4664,160 @@ async function fetchTxLog() {
   el.innerHTML = rows.length ? rows.map(t => {
     const ok = t.result === 'sent';
     const state = !ok ? `<span style="color:var(--red)">${escHtml(t.result)}</span>`
-      : t.mode === 'box' ? 'put in JS8Call box' : (t.keyed_at ? '<span style="color:var(--green)">keyed</span>' : 'sent to JS8Call');
+      : t.mode === 'box' ? 'put in JS8Call box' : t.mode === 'qsy' ? 'frequency change' : (t.keyed_at ? '<span style="color:var(--green)">keyed</span>' : 'sent to JS8Call');
     return `<div class="tx-item"><div class="mono">${escHtml(t.text)}</div>
       <div class="tac-meta">${fmtAge(t.sent_at)} · ${state}${t.source !== 'composer' ? ' · ' + escHtml(t.source) : ''}</div></div>`;
   }).join('') : '<div class="tac-meta" style="padding:4px 0;">Nothing yet</div>';
+}
+
+// ── NET SWITCHER (QSY tab) ────────────────────────────────
+let _netsData = null;
+const _netSnoozed = {};
+const QSY_DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+function _dueKey(d) { return `${d.action}:${d.plan_id}:${d.occurrence || ''}`; }
+
+function _rigText(rig) {
+  if (!rig || !rig.dial_hz) return 'Rig: dial unknown (press Read rig)';
+  return `Rig: ${(rig.dial_hz / 1e6).toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} MHz (${rig.band || '?'})` +
+    ` · offset ${rig.offset_hz ?? '?'} · ${rig.speed_name || 'speed ?'}`;
+}
+
+async function readRig() {
+  document.getElementById('qsy-rig').textContent = 'Asking JS8Call…';
+  try {
+    const j = await (await fetch(`${API}/api/nets/read-rig`, { method: 'POST' })).json();
+    document.getElementById('qsy-rig').textContent = _rigText(j.rig);
+    if (_netsData) _netsData.rig = j.rig;
+  } catch (e) { document.getElementById('qsy-rig').textContent = 'Could not reach the tracker'; }
+}
+
+async function fetchNets() {
+  let d;
+  try { const r = await fetch(`${API}/api/nets/plans`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
+  _netsData = d;
+  if (_tacTab === 'qsy') renderNets();
+  // Ask about the first due item (one dialog at a time)
+  if (_txPending || document.getElementById('tx-modal').classList.contains('visible')) return;
+  const next = d.due.find(x => !(_netSnoozed[_dueKey(x)] > Date.now()));
+  if (next) prepareNet(next.plan_id, next.action, next);
+}
+
+async function prepareNet(planId, action, due) {
+  try {
+    const r = await fetch(`${API}/api/nets/prepare`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan_id: planId, action, occurrence: due ? (due.occurrence || null) : null }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { if (!due) alert(typeof j.detail === 'string' ? j.detail : 'Could not prepare'); return; }
+    if (j.kind === 'tx') openTxModal(j, null, null, due);
+    else openNetModal(j, due);
+  } catch (e) {}
+}
+
+async function confirmNet() {
+  document.getElementById('txm-send').disabled = true;
+  try {
+    const r = await fetch(`${API}/api/nets/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: _txPending.token }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { document.getElementById('txm-err').textContent = (typeof j.detail === 'string' ? j.detail : 'Change failed') + ' Cancel and try again.'; return; }
+    closeTxModal(false);
+    document.getElementById('qsy-rig').textContent = _rigText(j.rig);
+    fetchNets(); fetchTxLog();
+  } catch (e) { document.getElementById('txm-err').textContent = 'Could not reach the tracker.'; }
+}
+
+function renderNets() {
+  const d = _netsData;
+  if (!d) return;
+  document.getElementById('qsy-rig').textContent = _rigText(d.rig);
+  const s = d.session;
+  document.getElementById('qsy-session').innerHTML = s ? `<div class="held-card for-team">
+      <div class="held-top"><span>On <b>${escHtml(s.plan_name || '?')}</b> since ${escHtml(_utcHM(s.switched_at))}</span>
+        ${s.ends_at ? `<span class="tac-meta">ends ${escHtml(_utcHM(s.ends_at))}</span>` : ''}
+        ${s.prev_mhz ? `<button class="tac-btn" style="margin-left:auto;" onclick="prepareNet(${s.plan_id}, 'return')">Return to ${escHtml(s.prev_mhz)}</button>` : ''}
+      </div></div>` : '';
+  document.getElementById('qsy-count').textContent = d.plans.length || '';
+  document.getElementById('qsy-list').innerHTML = d.plans.length ? d.plans.map(p => {
+    const sched = p.start_utc
+      ? `${p.days.split(',').length === 7 ? 'daily' : p.days.toLowerCase().replace(/,/g, ' ')} ${p.start_utc}Z${p.duration_min ? ' for ' + p.duration_min + ' min' : ''}`
+      : 'by hand';
+    const isOn = s && s.plan_id === p.id;
+    return `<div class="tx-item"><div class="tx-row" style="margin:0;">
+        <b>${escHtml(p.name)}</b>${p.group_name ? ` <span class="event-call grp">${escHtml(p.group_name)}</span>` : ''}
+        <span class="tac-meta">${escHtml(p.dial_mhz)} ${escHtml(p.band || '')}${p.offset_hz != null ? ' · ' + p.offset_hz + ' Hz' : ''}${p.speed_name ? ' · ' + escHtml(p.speed_name) : ''}</span>
+        ${isOn ? '<span class="team-reach recent">on now</span>' : ''}
+        <span style="margin-left:auto;display:flex;gap:4px;">
+          <button class="tac-btn tx-go" onclick="prepareNet(${p.id}, 'switch')">Switch</button>
+          <button class="tac-btn" onclick="editNetPlan(${p.id})">Edit</button>
+          <button class="tac-btn" onclick="deleteNetPlan(${p.id})">Delete</button></span></div>
+      <div class="tac-meta">${escHtml(sched)}${p.next_start ? ' · next ' + escHtml(new Date(p.next_start).toUTCString().slice(0, 22)) + 'Z' : ''}${p.heartbeat_min ? ' · heartbeat every ' + p.heartbeat_min + ' min' : ''}${p.notes ? ' · ' + escHtml(p.notes) : ''}</div></div>`;
+  }).join('') : '<div class="tac-meta" style="padding:4px 0;">No nets yet. Add one below.</div>';
+  const daysEl = document.getElementById('qsy-days');
+  if (!daysEl.children.length) {
+    daysEl.innerHTML = QSY_DAYS.map(dd => `<label class="tac-meta" style="margin-right:4px;"><input type="checkbox" class="qsy-day" value="${dd}" checked>${dd.slice(0, 2)}</label>`).join('');
+  }
+}
+
+function qsyUseRig() {
+  const rig = _netsData && _netsData.rig;
+  if (!rig || !rig.dial_hz) { alert('Dial unknown: press Read rig first'); return; }
+  document.getElementById('qsy-dial').value = (rig.dial_hz / 1e6).toFixed(6).replace(/0+$/, '');
+  if (rig.offset_hz != null) document.getElementById('qsy-offset').value = rig.offset_hz;
+}
+
+function resetNetForm() {
+  ['qsy-id', 'qsy-name', 'qsy-group', 'qsy-dial', 'qsy-offset', 'qsy-start', 'qsy-duration', 'qsy-hb', 'qsy-notes']
+    .forEach(id => document.getElementById(id).value = '');
+  document.getElementById('qsy-speed').value = '';
+  document.querySelectorAll('.qsy-day').forEach(c => c.checked = true);
+  document.getElementById('qsy-form-title').textContent = 'Add a net';
+}
+
+function editNetPlan(id) {
+  const p = _netsData.plans.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById('qsy-id').value = p.id;
+  document.getElementById('qsy-name').value = p.name;
+  document.getElementById('qsy-group').value = p.group_name || '';
+  document.getElementById('qsy-dial').value = (p.dial_hz / 1e6).toFixed(6).replace(/0+$/, '');
+  document.getElementById('qsy-offset').value = p.offset_hz ?? '';
+  document.getElementById('qsy-speed').value = p.speed_name ? p.speed_name.toUpperCase() : '';
+  document.querySelectorAll('.qsy-day').forEach(c => c.checked = p.days.split(',').includes(c.value));
+  document.getElementById('qsy-start').value = p.start_utc || '';
+  document.getElementById('qsy-duration').value = p.duration_min ?? '';
+  document.getElementById('qsy-hb').value = p.heartbeat_min ?? '';
+  document.getElementById('qsy-notes').value = p.notes || '';
+  document.getElementById('qsy-form-title').textContent = `Edit ${p.name}`;
+  document.getElementById('qsy-form-wrap').open = true;
+}
+
+async function saveNetPlan() {
+  const mhz = parseFloat(document.getElementById('qsy-dial').value);
+  const body = {
+    id: parseInt(document.getElementById('qsy-id').value) || null,
+    name: document.getElementById('qsy-name').value,
+    group_name: document.getElementById('qsy-group').value,
+    dial_hz: isNaN(mhz) ? null : Math.round(mhz * 1e6),
+    offset_hz: document.getElementById('qsy-offset').value,
+    speed: document.getElementById('qsy-speed').value,
+    days: [...document.querySelectorAll('.qsy-day')].filter(c => c.checked).map(c => c.value),
+    start_utc: document.getElementById('qsy-start').value,
+    duration_min: document.getElementById('qsy-duration').value,
+    heartbeat_min: document.getElementById('qsy-hb').value,
+    notes: document.getElementById('qsy-notes').value,
+  };
+  const r = await fetch(`${API}/api/nets/plans`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Could not save'); return; }
+  resetNetForm();
+  document.getElementById('qsy-form-wrap').open = false;
+  fetchNets();
+}
+
+async function deleteNetPlan(id) {
+  if (!confirm('Delete this net?')) return;
+  await fetch(`${API}/api/nets/plans/${id}`, { method: 'DELETE' });
+  fetchNets();
 }
 
 // ── PROPAGATION (Prop tab + header chip) ──────────────────
@@ -5306,6 +5525,7 @@ setInterval(() => { if (!_replayNow) fetchTactical();    }, POLL_STATIONS_MS);
 setInterval(() => { if (!_replayNow) fetchAllBands();    }, 30000);
 setInterval(() => { if (!_replayNow) fetchProp();        }, 60000);
 setInterval(fetchTxSchedule, 15000);   // due schedules ask for confirmation, even in replay
+setInterval(fetchNets, 15000);         // due net switches / returns / heartbeats ask too
 
 // Refresh ages on station list every 30s without a full API call
 setInterval(() => {

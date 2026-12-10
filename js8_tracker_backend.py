@@ -52,6 +52,7 @@ from digest_export import format_digest
 from relay_finder import Hear, HearingGraph, find_relays
 import cot
 import tx
+import nets
 import geo
 import spaceweather
 from parsing import (
@@ -104,7 +105,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.7.1"
+BUILD_TAG = "js8-tracker-0.7.2"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -881,6 +882,22 @@ def _handle_js8call_api_packet(data: dict) -> None:
         store_event(event)
         print(f"[js8-tracker] api {ptype}: {format_cli_event(event)}", flush=True)
 
+    elif ptype == "RIG.FREQ":
+        # Answer to RIG.GET_FREQ (also sent by JS8Call when the dial changes)
+        with STATUS_LOCK:
+            if params.get("DIAL"):
+                STATUS["current_dial_freq_hz"] = params["DIAL"]
+                STATUS["current_band"] = freq_to_band(params["DIAL"])
+            if params.get("OFFSET") is not None:
+                STATUS["current_offset"] = params["OFFSET"]
+            STATUS["rig_read_at"] = time.time()
+
+    elif ptype == "MODE.SPEED":
+        if params.get("SPEED") is not None:
+            with STATUS_LOCK:
+                STATUS["current_speed"] = params["SPEED"]
+                STATUS["speed_read_at"] = time.time()
+
     elif ptype == "STATION.CALLSIGN":
         # Answer to our STATION.GET_CALLSIGN link probe
         with _js8_api_lock:
@@ -893,6 +910,9 @@ def _handle_js8call_api_packet(data: dict) -> None:
         if params.get("SPEED") is not None:
             with STATUS_LOCK:
                 STATUS["current_speed"] = params.get("SPEED")
+        if params.get("OFFSET") is not None:
+            with STATUS_LOCK:
+                STATUS["current_offset"] = params.get("OFFSET")
         if selected:
             with STATUS_LOCK:
                 STATUS["_selected_station"] = selected
@@ -973,7 +993,7 @@ def js8call_link() -> dict:
     return {"state": "ok" if age <= JS8_API_STALE_SECONDS else "stale", "age_seconds": round(age)}
 
 
-def send_js8call(msg_type: str, value: str) -> None:
+def send_js8call(msg_type: str, value: str, params: Optional[dict] = None) -> None:
     """Send one API command to JS8Call. Raises tx.TxError if JS8Call cannot be reached."""
     with _js8_api_lock:
         addr, at = _js8_api_peer["addr"], _js8_api_peer["at"]
@@ -981,7 +1001,7 @@ def send_js8call(msg_type: str, value: str) -> None:
         raise tx.TxError("JS8Call has not been heard on the API yet: is it running with UDP 2239 reporting on?")
     if time.time() - at > JS8_API_STALE_SECONDS:
         raise tx.TxError(f"nothing from JS8Call for {round(time.time() - at)} s: is it still running?")
-    msg = {"type": msg_type, "value": value, "params": {"_ID": int(time.time() * 1000)}}
+    msg = {"type": msg_type, "value": value, "params": {**(params or {}), "_ID": int(time.time() * 1000)}}
     try:
         _js8_api_sock.sendto(json.dumps(msg).encode("utf-8"), addr)
     except OSError as exc:
@@ -2345,6 +2365,8 @@ def api_tx_send(body: TxSendIn) -> dict:
                            "sent" if error is None else f"error: {error}")
         if error is None and pending.source.startswith("schedule:"):
             tx.advance_schedule(cur, int(pending.source.split(":", 1)[1]), now, sent=True)
+        if error is None and pending.source.startswith("net-hb:"):
+            nets.note_heartbeat(cur, now)
         con.commit()
     finally:
         con.close()
@@ -2435,6 +2457,225 @@ def api_tx_schedule_delete(sid: int) -> dict:
         con.close()
     if not n:
         raise HTTPException(status_code=404, detail="no such schedule")
+    return {"ok": True}
+
+
+# ---- Net switcher: QSY on a schedule (every change confirmed) ----
+
+class NetPrepareIn(BaseModel):
+    plan_id: int
+    action: Literal["switch", "return", "heartbeat"] = "switch"
+    occurrence: Optional[str] = None
+
+
+class NetApplyIn(BaseModel):
+    token: str
+
+
+def rig_state() -> dict:
+    with STATUS_LOCK:
+        dial = STATUS.get("current_dial_freq_hz")
+        return {"dial_hz": dial, "offset_hz": STATUS.get("current_offset"), "speed": STATUS.get("current_speed"),
+                "band": freq_to_band(dial) if dial else None,
+                "speed_name": nets.SPEED_NAMES.get(STATUS.get("current_speed"))}
+
+
+def _read_rig(wait: float = 2.0) -> dict:
+    """Ask JS8Call for dial, offset and speed (read-only) and wait briefly for the answers."""
+    asked = time.time()
+    try:
+        send_js8call("RIG.GET_FREQ", "")
+        send_js8call("MODE.GET_SPEED", "")
+    except tx.TxError:
+        return rig_state()
+    while time.time() - asked < wait:
+        with STATUS_LOCK:
+            done = (STATUS.get("rig_read_at") or 0) >= asked and (STATUS.get("speed_read_at") or 0) >= asked
+        if done:
+            break
+        time.sleep(0.05)
+    return rig_state()
+
+
+def _plan(cur, plan_id: int) -> dict:
+    p = next((p for p in nets.plan_rows(cur) if p["id"] == plan_id), None)
+    if not p:
+        raise HTTPException(status_code=404, detail="no such net")
+    return p
+
+
+@app.get("/api/nets/plans")
+def api_nets_plans() -> dict:
+    now = datetime.now(timezone.utc)
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        plans = nets.plan_rows(cur)
+        due = nets.due_items(cur, plans, now)
+        session = nets.get_session(cur)
+    finally:
+        con.close()
+    if session:
+        p = next((p for p in plans if p["id"] == session["plan_id"]), None)
+        session["plan_name"] = p["name"] if p else None
+        session["prev_mhz"] = nets.fmt_mhz(session["prev_dial_hz"]) if session["prev_dial_hz"] else None
+    return {"plans": [nets.plan_summary(p, now) for p in plans], "due": due, "session": session,
+            "rig": rig_state(), "link": js8call_link(), "speeds": list(nets.SPEEDS)}
+
+
+@app.post("/api/nets/plans")
+def api_nets_plan_save(body: dict) -> dict:
+    try:
+        p = nets.validate_plan(body)
+    except (nets.NetError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    cols = list(p)
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        if body.get("id"):
+            cur.execute(f"UPDATE net_plans SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?",
+                        [p[c] for c in cols] + [int(body["id"])])
+            if not cur.rowcount:
+                raise HTTPException(status_code=404, detail="no such net")
+            pid = int(body["id"])
+        else:
+            cur.execute(f"INSERT INTO net_plans ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+                        [p[c] for c in cols])
+            pid = cur.lastrowid
+        con.commit()
+    finally:
+        con.close()
+    return {"id": pid}
+
+
+@app.delete("/api/nets/plans/{plan_id}")
+def api_nets_plan_delete(plan_id: int) -> dict:
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        n = cur.execute("DELETE FROM net_plans WHERE id = ?", (plan_id,)).rowcount
+        s = nets.get_session(cur)
+        if s and s["plan_id"] == plan_id:
+            nets.end_session(cur)
+        con.commit()
+    finally:
+        con.close()
+    if not n:
+        raise HTTPException(status_code=404, detail="no such net")
+    return {"ok": True}
+
+
+@app.post("/api/nets/read-rig")
+def api_nets_read_rig() -> dict:
+    return {"rig": _read_rig(), "link": js8call_link()}
+
+
+@app.post("/api/nets/prepare")
+def api_nets_prepare(body: NetPrepareIn) -> dict:
+    """What a switch / return would change, or a heartbeat's text, plus a
+    single-use confirm token. Changes nothing."""
+    now = datetime.now(timezone.utc)
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        plan = _plan(cur, body.plan_id)
+        session = nets.get_session(cur)
+    finally:
+        con.close()
+    if body.action == "heartbeat":
+        with STATUS_LOCK:
+            grid = (STATUS.get("my_grid") or "")[:4].upper()
+        text = tx.check_text(f"@HB HEARTBEAT {grid}".strip())
+        token, exp = tx_pending.add(text, now, f"net-hb:{plan['id']}")
+        return {"kind": "tx", "token": token, "expires_at": exp.isoformat(), "source": f"net-hb:{plan['id']}",
+                "warnings": [f"Heartbeat while on {plan['name']} (every {plan['heartbeat_min']} min)."],
+                **_tx_preview(text)}
+    rig = _read_rig(1.5)
+    if body.action == "switch":
+        target = plan
+        title = f"Switch to {plan['name']}?"
+    else:
+        if not session or session["plan_id"] != plan["id"] or not session.get("prev_dial_hz"):
+            raise HTTPException(status_code=409, detail="no earlier frequency to return to")
+        target = {"dial_hz": session["prev_dial_hz"], "offset_hz": session["prev_offset_hz"],
+                  "speed": session["prev_speed"]}
+        title = f"{plan['name']} is over. Return to {nets.fmt_mhz(session['prev_dial_hz'])}?"
+    ch = nets.changes(target, rig)
+    payload = {"action": body.action, "plan_id": plan["id"], "occurrence": body.occurrence,
+               "dial_hz": target["dial_hz"], "offset_hz": target.get("offset_hz"), "speed": target.get("speed")}
+    token, exp = tx_pending.add(f"QSY {plan['name']}", now, f"net:{body.action}", payload)
+    warnings = []
+    if js8call_link()["state"] != "ok":
+        warnings.append("JS8Call link is not OK; the change may not arrive.")
+    if not ch:
+        warnings.append("Already there: nothing would change.")
+    return {"kind": "net", "token": token, "expires_at": exp.isoformat(), "title": title, "changes": ch,
+            "rig": rig, "warnings": warnings, "group_name": plan.get("group_name"), "notes": plan.get("notes")}
+
+
+@app.post("/api/nets/apply")
+def api_nets_apply(body: NetApplyIn) -> dict:
+    """Redeem a confirm token: send RIG.SET_FREQ / MODE.SET_SPEED, record the session."""
+    now = datetime.now(timezone.utc)
+    try:
+        pending = tx_pending.take(body.token, now)
+    except tx.TxError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    pl = pending.payload or {}
+    if not pending.source.startswith("net:") or not pl:
+        raise HTTPException(status_code=409, detail="that confirmation is not for a frequency change")
+    rig_before = rig_state()
+    error = None
+    try:
+        params = {"DIAL": int(pl["dial_hz"])}
+        if pl.get("offset_hz") is not None:
+            params["OFFSET"] = int(pl["offset_hz"])
+        send_js8call("RIG.SET_FREQ", "", params)
+        if pl.get("speed") is not None:
+            send_js8call("MODE.SET_SPEED", "", {"SPEED": int(pl["speed"])})
+    except tx.TxError as exc:
+        error = str(exc)
+    desc = (f"{'QSY' if pl['action'] == 'switch' else 'Return'} to {nets.fmt_mhz(pl['dial_hz'])}"
+            + (f" offset {pl['offset_hz']}" if pl.get("offset_hz") is not None else "")
+            + (f" {nets.SPEED_NAMES[pl['speed']]}" if pl.get("speed") is not None else ""))
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        plan = _plan(cur, pl["plan_id"])
+        tx.log_tx(cur, now, f"{desc} ({plan['name']})", "qsy", f"net:{plan['id']}",
+                  "sent" if error is None else f"error: {error}")
+        if error is None:
+            if pl["action"] == "switch":
+                nets.start_session(cur, plan, rig_before, now)
+                nets.mark_handled(cur, plan["id"], pl.get("occurrence"), now)
+            else:
+                nets.end_session(cur)
+        con.commit()
+    finally:
+        con.close()
+    if error:
+        raise HTTPException(status_code=502, detail=error)
+    print(f"[js8-tracker] {desc} ({plan['name']})", flush=True)
+    return {"ok": True, "rig": _read_rig(2.0)}
+
+
+@app.post("/api/nets/skip")
+def api_nets_skip(body: NetPrepareIn) -> dict:
+    now = datetime.now(timezone.utc)
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        _plan(cur, body.plan_id)
+        if body.action == "switch":
+            nets.mark_handled(cur, body.plan_id, body.occurrence, now)
+        elif body.action == "return":
+            nets.end_session(cur)                     # stay where we are
+        else:
+            nets.note_heartbeat(cur, now)
+        con.commit()
+    finally:
+        con.close()
     return {"ok": True}
 
 
