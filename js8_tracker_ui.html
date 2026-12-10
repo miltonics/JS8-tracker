@@ -32,6 +32,7 @@
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+body { display: flex; flex-direction: column; }
 html, body {
   height: 100%;
   background: var(--bg);
@@ -48,7 +49,11 @@ html, body {
   flex-shrink: 0;
 }
 #header-row1 {
-  height: var(--header-h1);
+  min-height: var(--header-h1);
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding-top: 3px !important;
+  padding-bottom: 3px !important;
   display: flex;
   align-items: center;
   padding: 0 12px;
@@ -65,8 +70,8 @@ html, body {
 }
 #header.collapsed #header-row2 { display: none; }
 #header.collapsed { border-bottom: 1px solid var(--border); }
-#header.collapsed + #main { height: calc(100vh - var(--header-h1) - var(--panel-gap) * 2); }
-#main { height: calc(100vh - var(--header-h) - var(--panel-gap) * 2); }
+
+
 
 #logo { display: flex; align-items: center;
   font-family: var(--sans);
@@ -150,7 +155,8 @@ html, body {
 #main {
   display: flex;
   flex-direction: row;
-  height: calc(100vh - var(--header-h) - var(--panel-gap) * 2);
+  flex: 1 1 auto;
+  min-height: 0;
   gap: 0;
   padding: var(--panel-gap);
   overflow: hidden;
@@ -819,7 +825,7 @@ body.compact .mystation-call { font-size: calc(var(--fs-base) * 1.15); }
 body.compact #mystation-card { padding: 5px 8px; }
 body.compact .group-detail-name { font-size: var(--fs-base); }
 body.compact .sd-section   { padding: 5px 8px; }
-body.compact #header-row1  { height: 32px; }
+body.compact #header-row1  { min-height: 32px; }
 body.compact #header-row2  { height: 26px; }
 body.compact .snr-badge    { font-size: var(--fs-sm); }
 body.compact .conn-chip    { font-size: var(--fs-xs); padding: 1px 6px; }
@@ -1575,9 +1581,21 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       </div>
     </div>
     <div class="settings-row">
-      <span class="settings-label">Callsign</span>
+      <span class="settings-label">My callsign</span>
       <div class="settings-control">
-        <input class="settings-input" id="s-mycall" placeholder="KE8SWO" onchange="saveMycall(this.value)">
+        <input class="settings-input" id="s-mycall" placeholder="KE8SWO" autocomplete="off" style="text-transform:uppercase;">
+      </div>
+    </div>
+    <div class="settings-row">
+      <span class="settings-label">My grid</span>
+      <div class="settings-control">
+        <input class="settings-input" id="s-mygrid" placeholder="auto (EN82pi)" autocomplete="off">
+      </div>
+    </div>
+    <div class="settings-row">
+      <span class="settings-label" id="s-station-msg" style="font-size:var(--fs-sm);color:var(--text-mute);">Blank grid = look it up</span>
+      <div class="settings-control">
+        <button class="settings-input" onclick="saveStation()" style="cursor:pointer;">Save</button>
       </div>
     </div>
 
@@ -1829,8 +1847,44 @@ function setFade(mins) {
   renderMap();
 }
 
+async function loadStationFields() {
+  try {
+    const c = await (await fetch('/api/config')).json();
+    document.getElementById('s-mycall').value = c.mycall || '';
+    document.getElementById('s-mygrid').value = c.grid_override || '';
+  } catch (e) {}
+}
+
+async function saveStation() {
+  const msg = document.getElementById('s-station-msg');
+  const body = {
+    callsign: document.getElementById('s-mycall').value,
+    grid: document.getElementById('s-mygrid').value,
+  };
+  try {
+    const r = await fetch('/api/config/station', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      msg.style.color = 'var(--red)';
+      msg.textContent = err.detail || 'Could not save';
+      return;
+    }
+    msg.style.color = 'var(--green)';
+    msg.textContent = 'Saved';
+    setTimeout(() => { fetchStatus && fetchStatus(); }, 400);
+  } catch (e) {
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'Could not reach the tracker';
+  }
+}
+
 function toggleSettings() {
-  document.getElementById('settings-panel').classList.toggle('visible');
+  const p = document.getElementById('settings-panel');
+  p.classList.toggle('visible');
+  if (p.classList.contains('visible')) loadStationFields();
+  // sit just under the header, however tall it is
+  p.style.top = (document.getElementById('header').getBoundingClientRect().bottom + 6) + 'px';
 }
 
 function toggleHeader() {
@@ -2151,7 +2205,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.5.4";
+const UI_VERSION = "0.5.5";
 let _replayNow = null;
 
 function _nowMs() {

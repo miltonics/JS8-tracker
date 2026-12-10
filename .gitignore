@@ -16,3 +16,5 @@ OLD/
 *.db-journal
 .ca_cache/
 files.zip
+station_config.json
+.backup-before-*

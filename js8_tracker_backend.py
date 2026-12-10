@@ -93,7 +93,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.5.4"
+BUILD_TAG = "js8-tracker-0.5.5"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -134,6 +134,29 @@ def freq_to_band(freq_hz: Optional[int]) -> Optional[str]:
 MYCALL = "KE8SWO"
 # Optional: your own grid, e.g. "EN82" or "EN82pi". Leave empty to look it up.
 MY_GRID_OVERRIDE = ""
+
+# Callsign and grid entered in the web UI Settings panel are saved here and
+# win over the two lines above. Delete the file to go back to the defaults.
+STATION_CONFIG_PATH = Path(__file__).parent / "station_config.json"
+CALLSIGN_RE = re.compile(r"^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](/[A-Z0-9]{1,4})?$")
+
+
+def load_station_config() -> None:
+    """Apply station_config.json (if present) over the MYCALL / MY_GRID_OVERRIDE defaults."""
+    global MYCALL, MY_GRID_OVERRIDE
+    try:
+        data = json.loads(STATION_CONFIG_PATH.read_text())
+    except (OSError, ValueError):
+        return
+    call = str(data.get("callsign", "")).strip().upper()
+    if CALLSIGN_RE.match(call):
+        MYCALL = call
+    grid = str(data.get("grid", "")).strip()
+    if grid == "" or GRID_RE.fullmatch(grid):
+        MY_GRID_OVERRIDE = grid
+
+
+load_station_config()
 
 # WSJT-X / JS8 UDP constants
 
@@ -437,6 +460,38 @@ def _own_grid_worker() -> None:
             print(f"[js8-tracker] own grid lookup failed: {exc}", flush=True)
         time.sleep(delay)
         delay = min(delay * 2, 300)
+
+
+def apply_station_config(callsign: str, grid: str) -> dict:
+    """Change our own callsign and/or grid while running, save it, and refresh the map position."""
+    global MYCALL, MY_GRID_OVERRIDE
+    call = callsign.strip().upper()
+    grid = grid.strip()
+    if not CALLSIGN_RE.match(call):
+        raise HTTPException(status_code=422, detail=f"'{callsign}' does not look like a callsign")
+    if grid and not GRID_RE.fullmatch(grid):
+        raise HTTPException(status_code=422, detail=f"'{grid}' is not a valid grid square (example: EN82 or EN82pi)")
+    old_call = MYCALL
+    MYCALL = call
+    MY_GRID_OVERRIDE = grid
+    STATION_CONFIG_PATH.write_text(json.dumps({"callsign": call, "grid": grid}, indent=2))
+    if old_call != call:
+        con = db.connect()
+        try:
+            con.execute("UPDATE stations SET is_local = 0 WHERE callsign = ?", (old_call,))
+            con.commit()
+        finally:
+            con.close()
+    with STATUS_LOCK:
+        STATUS["my_call"] = call
+        if not grid:
+            STATUS["my_grid"] = ""
+    _register_local_station()
+    if grid:
+        _set_own_grid(*find_own_grid())
+    else:
+        threading.Thread(target=_own_grid_worker, daemon=True, name="own-grid").start()
+    return {"callsign": MYCALL, "grid": MY_GRID_OVERRIDE}
 
 
 def _register_local_station() -> None:
@@ -1814,11 +1869,23 @@ def api_tactical_net_update(name: str, body: NetConfigUpdate) -> dict:
     }
 
 
+class StationConfig(BaseModel):
+    callsign: str
+    grid: str = ""
+
+
+@app.post("/api/config/station")
+def api_config_station(cfg: StationConfig) -> dict:
+    """Set our own callsign and (optionally) grid from the Settings panel."""
+    return apply_station_config(cfg.callsign, cfg.grid)
+
+
 @app.get("/api/config")
 def api_config_get() -> dict:
     """Return current user-editable config."""
     return {
         "mycall": MYCALL,
+        "grid_override": MY_GRID_OVERRIDE,
         "udp_port": UDP_PORT,
         "http_port": HTTP_PORT,
         "js8call_api_port": JS8CALL_API_PORT,
