@@ -1,0 +1,32 @@
+# js8-tracker TODO
+
+Concepts adapted from S2 Underground's JS8-Tactical (Android, GPL-3.0):
+https://github.com/s2underground/JS8-Tactical
+Match their on-air formats for compatibility; write our own code.
+
+## Now: receive-only
+
+- [x] 1. Incomplete-message flag: frame-flag reassembly per audio offset, missing_parts column, "partial" badge and filter (v0.5.6)
+- [ ] 2. Digest export: text, reports-only or full log, optional callsign removal
+- [ ] 3. Team roster: chosen stations, last heard, latest check-in/SITREP, per-band reachability from SNR
+- [ ] 4. Relay finder: for a station you can't hear, who heard both of you
+
+## Later: receive-only
+
+- [ ] 5. Holding-traffic view: track overheard MSG TO: / QUERY MSGS
+- [ ] 6. Located reports on the map (SPOT, SALUTE, POSREP at their grid)
+- [ ] 7. Propagation / solar data panel (VOACAP overlay later, via et-voacap)
+- [ ] 8. CoT output to ATAK over UDP
+
+## Later: transmit, through the JS8Call API
+
+- [ ] 9. Report composer: fill in a form, send now or on a schedule
+- [ ] 10. One-click resend request for incomplete messages
+- [ ] 11. Net switcher that changes frequency: QSY on a UTC schedule, per-net speed and heartbeat
+- [ ] 12. Store-and-forward inbox: For me / Holding / Posted
+
+## Done
+
+- [x] Graph view, POST /api/config, offline FCC/Canada lookups, start_radio.sh startup fix
+- [x] Replay flicker (confirmed gone 2026-12-10)
+- [x] v0.5.5 callsign/grid from the Settings panel

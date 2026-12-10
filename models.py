@@ -67,6 +67,9 @@ class ParsedEvent:
     priority: str = "normal"
     dial_freq_hz: Optional[int] = None
     band: Optional[str] = None
+    # "" = whole message seen; otherwise comma list of start/middle/end.
+    # None = not known (old rows, or the fallback path without frame flags).
+    missing_parts: Optional[str] = None
     tactical_type: Optional[str] = None
     priority: str = "normal"
 

@@ -449,6 +449,139 @@ class FragmentBuffer:
             return None
 
 
+# ------------------------------------------------------------
+# Frame assembly from the JS8Call API (RX.ACTIVITY with BITS)
+# ------------------------------------------------------------
+# Every RX.ACTIVITY packet is one frame. params.BITS carries the JS8 frame
+# flags: 1 = first frame of a message, 2 = last frame, 3 = both (a whole
+# message in one frame), 0 = a middle frame. Frames of one message share an
+# audio OFFSET, and other stations can be sending at the same time on other
+# offsets, so each offset gets its own buffer.
+
+FRAME_FIRST = 1
+FRAME_LAST = 2
+OFFSET_TOLERANCE_HZ = 10
+
+# JS8 SPEED value -> seconds per frame
+FRAME_PERIOD_SECS = {0: 15.0, 1: 10.0, 2: 6.0, 4: 30.0, 8: 4.0}
+
+
+def frame_period(speed: Optional[int]) -> float:
+    return FRAME_PERIOD_SECS.get(speed if speed is not None else 0, 15.0)
+
+
+@dataclass
+class AssembledMessage:
+    text: str
+    offset: int
+    speed: int
+    frames: int
+    missing: list[str]          # subset of ["start", "middle", "end"], in that order
+
+    @property
+    def complete(self) -> bool:
+        return not self.missing
+
+    @property
+    def missing_parts(self) -> str:
+        return ",".join(self.missing)
+
+
+@dataclass
+class _OpenMessage:
+    offset: int
+    speed: int
+    parts: list[str]
+    last_at: float
+    missing_start: bool
+    missing_middle: bool = False
+
+    def finish(self, missing_end: bool) -> AssembledMessage:
+        missing = []
+        if self.missing_start:
+            missing.append("start")
+        if self.missing_middle:
+            missing.append("middle")
+        if missing_end:
+            missing.append("end")
+        text = re.sub(r"\s+", " ", "".join(self.parts)).strip()
+        return AssembledMessage(text=text[:FRAG_MAX_LEN], offset=self.offset, speed=self.speed,
+                                frames=sum(1 for p in self.parts if p != GAP_MARK),
+                                missing=missing)
+
+
+GAP_MARK = " … "
+
+
+class FrameAssembler:
+    """
+    Joins RX.ACTIVITY frames into whole messages using the BITS flags.
+
+    push() returns the messages finished by this frame (usually zero or one,
+    two when a new first frame closes an unfinished message on the same
+    offset). expire() returns messages whose next frame never came; call it
+    every few seconds.
+    """
+
+    def __init__(self) -> None:
+        self._open: dict[int, _OpenMessage] = {}
+        self._lock = threading.Lock()
+
+    def _find(self, offset: int) -> Optional[int]:
+        for key in self._open:
+            if abs(key - offset) <= OFFSET_TOLERANCE_HZ:
+                return key
+        return None
+
+    def push(self, text: str, bits: int, offset: int, speed: Optional[int] = 0,
+             now: Optional[float] = None) -> list[AssembledMessage]:
+        now = time.time() if now is None else now
+        speed = speed or 0
+        text = text.replace("♢", "")
+        done: list[AssembledMessage] = []
+        with self._lock:
+            done.extend(self._expire_locked(now))
+            key = self._find(offset)
+            msg = self._open.get(key) if key is not None else None
+
+            if bits & FRAME_FIRST:
+                if msg is not None:
+                    done.append(self._open.pop(key).finish(missing_end=True))
+                msg = _OpenMessage(offset=offset, speed=speed, parts=[], last_at=now,
+                                   missing_start=False)
+                self._open[offset] = msg
+                key = offset
+            elif msg is None:
+                msg = _OpenMessage(offset=offset, speed=speed, parts=[], last_at=now,
+                                   missing_start=True)
+                self._open[offset] = msg
+                key = offset
+            elif now - msg.last_at > 1.5 * frame_period(msg.speed):
+                # At least one frame between the last one and this one was lost.
+                msg.missing_middle = True
+                msg.parts.append(GAP_MARK)
+
+            msg.parts.append(text)
+            msg.last_at = now
+
+            if bits & FRAME_LAST:
+                done.append(self._open.pop(key).finish(missing_end=False))
+        return done
+
+    def _expire_locked(self, now: float) -> list[AssembledMessage]:
+        done = []
+        for key in list(self._open):
+            msg = self._open[key]
+            if now - msg.last_at > 2 * frame_period(msg.speed) + 5:
+                done.append(self._open.pop(key).finish(missing_end=True))
+        return done
+
+    def expire(self, now: Optional[float] = None) -> list[AssembledMessage]:
+        now = time.time() if now is None else now
+        with self._lock:
+            return self._expire_locked(now)
+
+
 def build_sample_decode_packet(text: str) -> bytes:
     def pack_u32(x: int) -> bytes:
         return struct.pack(">I", x)

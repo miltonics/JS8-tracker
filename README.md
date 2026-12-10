@@ -12,7 +12,7 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
 - Connects to the JS8Call JSON API (port 2239) for richer data: spot grids, your own TX, band/frequency tracking
 - Classifies each decode: heartbeat, SNR report, directed message, group broadcast, HEARING, relay, etc.
 - Looks up station grid squares via HamQTH → callook.info → offline FCC database → offline Canadian database (fallback chain)
-- Reassembles fragmented long messages before classification
+- Reassembles long messages from their JS8 frames (using the frame flags JS8Call sends on its API) and marks messages that arrived with the start, middle or end missing
 - Stores station state, connections, groups, and events in a local SQLite database
 - Automatically prunes old data (configurable retention)
 - Serves a browser UI at `http://127.0.0.1:5000` with:

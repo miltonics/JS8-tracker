@@ -1381,6 +1381,16 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 }
 .ev-tac-badge.emerg { background: var(--red-dim); color: #ff8090; }
 .ev-tac-badge.urgent { background: var(--amber-dim); color: var(--amber); }
+.ev-partial-badge {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  padding: 0 4px;
+  border-radius: 2px;
+  margin-left: 4px;
+  border: 1px dashed var(--amber);
+  color: var(--amber);
+}
 
 /* ── RESPONSIVE ──────────────────────────────────────── */
 @media (max-width: 900px) {
@@ -1661,6 +1671,7 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       <div class="pill" data-etype="directed"  onclick="setEventFilter(this)">Directed</div>
       <div class="pill" data-etype="group"     onclick="setEventFilter(this)">Group</div>
       <div class="pill" data-etype="tactical"  onclick="setEventFilter(this)">Tactical</div>
+      <div class="pill" data-etype="partial"   onclick="setEventFilter(this)" title="Messages with frames missing">Partial</div>
     </div>
     <div class="panel-body" id="event-list">
       <div class="empty-state">Waiting for events…</div>
@@ -2945,14 +2956,29 @@ function escHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function isPartial(e) {
+  return !!e.missing_parts;   // "" = complete, null = unknown (older rows)
+}
+
+// Dashed amber badge on messages that arrived with frames missing.
+function partialBadge(e) {
+  if (!isPartial(e)) return '';
+  const parts = e.missing_parts.split(',');
+  const label = parts.length === 3 ? 'start, middle and end' : parts.join(' and ');
+  return `<span class="ev-partial-badge" title="Incomplete message: ${escHtml(label)} not received">partial</span>`;
+}
+
+function eventMatchesFilter(e) {
+  if (eventTypeFilter === 'all') return true;
+  if (eventTypeFilter === 'tactical') return !!(e.tactical_type || (e.priority && e.priority !== 'normal'));
+  if (eventTypeFilter === 'partial') return isPartial(e);
+  return eventTypeGroup(e.event_type) === eventTypeFilter;
+}
+
 function renderEvents() {
   const list = document.getElementById('event-list');
 
-  const filtered = _allEvents.filter(e => {
-    if (eventTypeFilter === 'all') return true;
-    if (eventTypeFilter === 'tactical') return !!(e.tactical_type || (e.priority && e.priority !== 'normal'));
-    return eventTypeGroup(e.event_type) === eventTypeFilter;
-  });
+  const filtered = _allEvents.filter(eventMatchesFilter);
 
   if (filtered.length === 0) {
     list.innerHTML = '<div class="empty-state">No events match filter</div>';
@@ -2974,7 +3000,7 @@ function renderEvents() {
 
     return `<div class="event-row ${isSelEvt ? 'event-row-selected' : ''}" style="cursor:pointer;" onclick="selectEvent('${escHtml(e.source_station||'')}','${escHtml(e.target_station||e.group_name||'')}')">
       <span class="event-time">${fmtTime(e.timestamp)}</span>
-      <span class="event-type-badge type-${escHtml(e.event_type)}">${fmtEventType(e.event_type)}</span>${tacBadge}
+      <span class="event-type-badge type-${escHtml(e.event_type)}">${fmtEventType(e.event_type)}</span>${tacBadge}${partialBadge(e)}
       ${srcHtml}${dstHtml}${grpHtml}${snrHtml}
       <span class="event-raw">${escHtml(e.raw_text)}</span>
     </div>`;
@@ -3012,7 +3038,7 @@ function getFilteredCalls() {
   if (eventTypeFilter === 'all') return null;
   const calls = new Set();
   _allEvents.forEach(e => {
-    if (eventTypeGroup(e.event_type) !== eventTypeFilter) return;
+    if (!eventMatchesFilter(e)) return;
     if (e.source_station) calls.add(e.source_station);
     if (e.target_station) calls.add(e.target_station);
   });
@@ -3566,18 +3592,18 @@ function _replayUpdateUI(bucket) {
     const list = document.getElementById('event-list');
     const newRows = bucket.map(e => {
       const srcHtml = e.source_station
-        ? `<span class="event-call src">${e.source_station}</span> → ` : '';
+        ? `<span class="event-call src">${escHtml(e.source_station)}</span> → ` : '';
       const dstHtml = e.target_station
-        ? `<span class="event-call dst">${e.target_station}</span>` : '';
+        ? `<span class="event-call dst">${escHtml(e.target_station)}</span>` : '';
       const grpHtml = e.group_name
-        ? ` <span class="event-call grp">${e.group_name}</span>` : '';
+        ? ` <span class="event-call grp">${escHtml(e.group_name)}</span>` : '';
       const snrHtml = e.snr !== null && e.snr !== undefined
         ? `<span class="event-snr">${e.snr > 0?'+':''}${e.snr}dB</span>` : '';
       return `<div class="event-row" style="border-left:2px solid var(--amber);animation:fadeIn 0.3s ease;">
         <span class="event-time">${fmtTime(e.timestamp)}</span>
-        <span class="event-type-badge type-${e.event_type}">${fmtEventType(e.event_type)}</span>
+        <span class="event-type-badge type-${escHtml(e.event_type)}">${fmtEventType(e.event_type)}</span>${partialBadge(e)}
         ${srcHtml}${dstHtml}${grpHtml}${snrHtml}
-        <span class="event-raw">${e.raw_text}</span>
+        <span class="event-raw">${escHtml(e.raw_text)}</span>
       </div>`;
     }).join('');
     if (list) {

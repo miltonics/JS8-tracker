@@ -49,7 +49,9 @@ from models import (
     utc_now,
 )
 from parsing import (
+    AssembledMessage,
     FragmentBuffer,
+    FrameAssembler,
     GRID_RE,
     PacketParseResult,
     TYPE_DECODE,
@@ -93,7 +95,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.5.5"
+BUILD_TAG = "js8-tracker-0.5.6"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -237,6 +239,7 @@ class EventResponse(BaseModel):
     parser_note: Optional[str]
     tactical_type: Optional[str] = None
     priority: str = "normal"
+    missing_parts: Optional[str] = None   # "" complete, "start,end" etc. partial, None unknown
 
 
 class GridRecordResponse(BaseModel):
@@ -724,6 +727,55 @@ def maybe_forward_udp(packet: bytes) -> None:
 
 _frag_buffer = FragmentBuffer()
 
+# Frame-flag assembly from RX.ACTIVITY. While this is fed (JS8Call sends BITS),
+# it is the only source of message events: port 2237 and RX.DIRECTED carry the
+# same traffic without frame flags, so they stop storing events.
+_frame_assembler = FrameAssembler()
+_assembler_last_frame_at = 0.0
+ASSEMBLER_ACTIVE_SECS = 300
+
+
+def assembler_active() -> bool:
+    return time.time() - _assembler_last_frame_at < ASSEMBLER_ACTIVE_SECS
+
+
+def _store_assembled(msg: AssembledMessage, dial: Optional[int]) -> None:
+    """Classify and store one message put together from frames."""
+    if not msg.text:
+        return
+    event = classify_line(msg.text)
+    if event is None:
+        note_drop()
+        return
+    event.missing_parts = msg.missing_parts
+    if "start" in msg.missing:
+        # The routing header was in the lost first frame, so any callsign the
+        # classifier picked out of the middle of the text is a guess.
+        event.source_station = None
+        event.target_station = None
+        event.confidence = CONF_LOW
+    if msg.missing:
+        note = f"incomplete: missing {', '.join(msg.missing)} ({msg.frames} frame{'s' if msg.frames != 1 else ''})"
+        event.parser_note = f"{event.parser_note}; {note}" if event.parser_note else note
+    if dial:
+        event.dial_freq_hz = dial
+        event.band = freq_to_band(dial)
+    store_event(event)
+    print(f"[js8-tracker] assembled: {format_cli_event(event)}", flush=True)
+
+
+def _assembler_expiry_worker() -> None:
+    """Flush messages whose next frame never arrived."""
+    while True:
+        time.sleep(2)
+        try:
+            for msg in _frame_assembler.expire():
+                with STATUS_LOCK:
+                    dial = STATUS.get("current_dial_freq_hz")
+                _store_assembled(msg, dial)
+        except Exception as exc:
+            print(f"[js8-tracker] assembler expiry error: {exc}", flush=True)
+
 
 # ============================================================
 # JS8Call UDP JSON API listener (port 2239)
@@ -783,13 +835,29 @@ def _handle_js8call_api_packet(data: dict) -> None:
         if not text:
             return
 
+        if ptype == "RX.ACTIVITY" and isinstance(params.get("BITS"), int):
+            global _assembler_last_frame_at
+            _assembler_last_frame_at = time.time()
+            utc_ms = params.get("UTC")
+            now = utc_ms / 1000.0 if isinstance(utc_ms, (int, float)) else None
+            for msg in _frame_assembler.push(
+                value, params["BITS"], int(params.get("OFFSET") or 0),
+                params.get("SPEED"), now=now,
+            ):
+                _store_assembled(msg, params.get("DIAL"))
+            return
+
         # For RX.DIRECTED we also have pre-parsed FROM/TO/GRID
         if ptype == "RX.DIRECTED":
             from_call = params.get("FROM", "").strip().upper()
             grid = params.get("GRID", "").strip()
-            snr = params.get("SNR")
             if from_call and grid:
                 _apply_spot_grid(from_call, grid)
+            if assembler_active():
+                return  # the same message is stored from its RX.ACTIVITY frames
+            # The value text leaves out the sender; put it back for the classifier.
+            if from_call and not text.upper().startswith(f"{from_call}:"):
+                text = f"{from_call}: {text}"
 
         # Push through existing fragment buffer and classifier
         # RX.DIRECTED is already reassembled by JS8Call, so push directly
@@ -860,6 +928,24 @@ def _handle_js8call_api_packet(data: dict) -> None:
                 print(f"[js8-tracker] TX -> {selected}", flush=True)
 
 
+# Optional raw-packet log for debugging reassembly. Set JS8T_RAW_LOG to a file
+# path to record every JS8Call API packet and every port-2237 decode as JSON lines.
+RAW_LOG_PATH = os.environ.get("JS8T_RAW_LOG", "").strip()
+_raw_log_lock = threading.Lock()
+
+
+def raw_log(source: str, payload) -> None:
+    if not RAW_LOG_PATH:
+        return
+    line = json.dumps({"t": utc_now(), "src": source, "data": payload}, ensure_ascii=False)
+    with _raw_log_lock:
+        try:
+            with open(RAW_LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+
 # Dedup cache for API events (avoid double-storing from both ports)
 _api_dedup_cache: set = set()
 
@@ -886,6 +972,7 @@ def js8call_api_listener() -> None:
                 STATUS["js8call_api_packets"] += 1
             try:
                 packet = json.loads(data.decode("utf-8"))
+                raw_log("api", packet)
                 _handle_js8call_api_packet(packet)
             except (json.JSONDecodeError, UnicodeDecodeError):
                 pass
@@ -906,6 +993,8 @@ def udp_listener() -> None:
 
         parse_result = parse_wsjtx_packet(packet)
         note_packet(parse_result)
+        if RAW_LOG_PATH and parse_result.text:
+            raw_log("2237", {"type": parse_result.packet_type_name, "text": parse_result.text})
 
         if not parse_result.text:
             # No text in this packet — could mean end of a fragment sequence.
@@ -913,6 +1002,10 @@ def udp_listener() -> None:
             continue
 
         raw = parse_result.text
+
+        if assembler_active():
+            # Messages come from the JS8Call API frames instead (see _frame_assembler).
+            continue
 
         # Push through fragment reassembler
         completed = _frag_buffer.push(raw)
@@ -1320,7 +1413,7 @@ def api_replay_buckets(
         cur.execute("""
             SELECT id, timestamp, event_type, source_station, target_station,
                    group_name, snr, hearing_layer, confidence, raw_text,
-                   dial_freq_hz, band
+                   dial_freq_hz, band, missing_parts
             FROM events
             WHERE timestamp >= ? AND timestamp <= ?
             ORDER BY timestamp ASC
@@ -1969,6 +2062,7 @@ if __name__ == "__main__":
     print(f"[js8-tracker] starting HTTP on {HTTP_HOST}:{HTTP_PORT}", flush=True)
     print(f"[js8-tracker] UDP forward enabled: {FORWARD_UDP_ENABLED}", flush=True)
 
+    threading.Thread(target=_assembler_expiry_worker, daemon=True, name="assembler-expiry").start()
     api_thread = threading.Thread(target=js8call_api_listener, daemon=True, name="js8call-api")
     api_thread.start()
 
