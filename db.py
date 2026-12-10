@@ -26,6 +26,7 @@ from models import (
 import geo
 import holding
 import spaceweather
+import tx
 from parsing import canonical_call
 from tactical_parser import extract_tactical
 
@@ -287,6 +288,7 @@ def init_db() -> None:
             _backfill_reports(cur)
 
         spaceweather.init_schema(cur)
+        tx.init_schema(cur)
 
         con.commit()
     finally:

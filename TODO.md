@@ -20,7 +20,7 @@ Match their on-air formats for compatibility; write our own code.
 
 ## Later: transmit, through the JS8Call API
 
-- [ ] 9. Report composer: fill in a form, send now or on a schedule
+- [x] 9. Report composer: forms, preview, confirm-every-TX (server-side single-use token for the exact text), schedules that ask when due, TX log with keyed, link test (v0.7.0)
 - [ ] 10. One-click resend request for incomplete messages
 - [ ] 11. Net switcher that changes frequency: QSY on a UTC schedule, per-net speed and heartbeat
 - [ ] 12. Store-and-forward inbox: For me / Holding / Posted

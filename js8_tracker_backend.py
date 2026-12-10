@@ -51,6 +51,7 @@ from models import (
 from digest_export import format_digest
 from relay_finder import Hear, HearingGraph, find_relays
 import cot
+import tx
 import geo
 import spaceweather
 from parsing import (
@@ -103,7 +104,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.6.4"
+BUILD_TAG = "js8-tracker-0.7.0"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -879,10 +880,18 @@ def _handle_js8call_api_packet(data: dict) -> None:
         store_event(event)
         print(f"[js8-tracker] api {ptype}: {format_cli_event(event)}", flush=True)
 
+    elif ptype == "STATION.CALLSIGN":
+        # Answer to our STATION.GET_CALLSIGN link probe
+        with _js8_api_lock:
+            _js8_api_peer["probe_reply"] = (time.time(), value)
+
     elif ptype == "STATION.STATUS":
         # Track selected station and current frequency
         selected = params.get("SELECTED", "").strip()
         dial = params.get("DIAL")
+        if params.get("SPEED") is not None:
+            with STATUS_LOCK:
+                STATUS["current_speed"] = params.get("SPEED")
         if selected:
             with STATUS_LOCK:
                 STATUS["_selected_station"] = selected
@@ -895,6 +904,12 @@ def _handle_js8call_api_packet(data: dict) -> None:
     elif ptype == "RIG.PTT":
         ptt_on = params.get("PTT", False)
         if ptt_on:
+            _con = db.connect()
+            try:
+                tx.mark_keyed(_con.cursor(), datetime.now(timezone.utc))
+                _con.commit()
+            finally:
+                _con.close()
             with STATUS_LOCK:
                 selected = STATUS.get("_selected_station", "")
             if selected and selected != MYCALL:
@@ -940,6 +955,38 @@ def raw_log(source: str, payload) -> None:
 _api_dedup_cache: set = set()
 
 
+# The API is two-way: JS8Call (UDP server 127.0.0.1:2239, "Accept UDP requests")
+# takes commands sent back to the address its packets come from.
+_js8_api_sock = None
+_js8_api_lock = threading.Lock()
+_js8_api_peer: dict = {"addr": None, "at": None}
+JS8_API_STALE_SECONDS = 120
+
+
+def js8call_link() -> dict:
+    with _js8_api_lock:
+        addr, at = _js8_api_peer["addr"], _js8_api_peer["at"]
+    if addr is None or _js8_api_sock is None:
+        return {"state": "never", "age_seconds": None}
+    age = time.time() - at
+    return {"state": "ok" if age <= JS8_API_STALE_SECONDS else "stale", "age_seconds": round(age)}
+
+
+def send_js8call(msg_type: str, value: str) -> None:
+    """Send one API command to JS8Call. Raises tx.TxError if JS8Call cannot be reached."""
+    with _js8_api_lock:
+        addr, at = _js8_api_peer["addr"], _js8_api_peer["at"]
+    if addr is None or _js8_api_sock is None:
+        raise tx.TxError("JS8Call has not been heard on the API yet: is it running with UDP 2239 reporting on?")
+    if time.time() - at > JS8_API_STALE_SECONDS:
+        raise tx.TxError(f"nothing from JS8Call for {round(time.time() - at)} s: is it still running?")
+    msg = {"type": msg_type, "value": value, "params": {"_ID": int(time.time() * 1000)}}
+    try:
+        _js8_api_sock.sendto(json.dumps(msg).encode("utf-8"), addr)
+    except OSError as exc:
+        raise tx.TxError(f"could not send to JS8Call: {exc}")
+
+
 def js8call_api_listener() -> None:
     """Listen on JS8Call UDP JSON API (port 2239)."""
     import socket as _socket
@@ -955,9 +1002,13 @@ def js8call_api_listener() -> None:
         print(f"[js8-tracker]   Grid lookups and TX detection disabled from API.", flush=True)
         return
 
+    global _js8_api_sock
+    _js8_api_sock = sock
     while True:
         try:
-            data, _ = sock.recvfrom(65535)
+            data, addr = sock.recvfrom(65535)
+            with _js8_api_lock:
+                _js8_api_peer.update(addr=addr, at=time.time())
             with STATUS_LOCK:
                 STATUS["js8call_api_packets"] += 1
             try:
@@ -2152,6 +2203,227 @@ def api_tactical_inbox(
         "items": items,
         "mailbox_summary": mailbox_summary,
     }
+
+
+# ---- Transmit: report composer (every send confirmed by the operator) ----
+
+tx_pending = tx.PendingStore()
+
+
+class TxReportIn(BaseModel):
+    to: str
+    report_type: str
+    values: dict = {}
+
+
+class TxPrepareIn(BaseModel):
+    to: Optional[str] = None
+    report_type: Optional[str] = None
+    values: dict = {}
+    schedule_id: Optional[int] = None
+
+
+class TxSendIn(BaseModel):
+    token: str
+    mode: Literal["send", "box"] = "send"
+
+
+class TxScheduleIn(BaseModel):
+    to: str
+    report_type: str
+    values: dict = {}
+    first_at: str
+    repeat_minutes: int = 0
+    label: Optional[str] = None
+
+
+def _tx_context() -> tuple[str, Optional[str], Optional[int], Optional[str]]:
+    with STATUS_LOCK:
+        return (STATUS.get("my_call") or MYCALL, STATUS.get("my_grid") or None,
+                STATUS.get("current_speed"), STATUS.get("current_band"))
+
+
+def _tx_preview(text: str) -> dict:
+    my_call, _, speed, band = _tx_context()
+    return {"text": text, "on_air": f"{my_call}: {text}", "estimate": tx.estimate(text, my_call, speed),
+            "band": band, "link": js8call_link(), "parses_back": tx.round_trips(text)}
+
+
+@app.post("/api/tx/link-test")
+def api_tx_link_test() -> dict:
+    """Ask JS8Call for its callsign (read-only, nothing is transmitted) and wait
+    up to 3 s for the answer: proves JS8Call accepts our commands."""
+    asked = time.time()
+    try:
+        send_js8call("STATION.GET_CALLSIGN", "")
+    except tx.TxError as exc:
+        return {"ok": False, "detail": str(exc)}
+    while time.time() - asked < 3:
+        with _js8_api_lock:
+            reply = _js8_api_peer.get("probe_reply")
+        if reply and reply[0] >= asked:
+            return {"ok": True, "callsign": reply[1], "ms": round((reply[0] - asked) * 1000)}
+        time.sleep(0.05)
+    return {"ok": False, "detail": "JS8Call did not answer. In JS8Call: Settings > Reporting > API, "
+                                   "tick 'Accept UDP requests'."}
+
+
+@app.get("/api/tx/forms")
+def api_tx_forms() -> dict:
+    my_call, my_grid, speed, band = _tx_context()
+    return {"forms": tx.FORMS, "my_call": my_call, "my_grid": my_grid, "band": band,
+            "dtg": tx.dtg(datetime.now(timezone.utc)), "link": js8call_link()}
+
+
+@app.post("/api/tx/encode")
+def api_tx_encode(body: TxReportIn) -> dict:
+    """Preview only: the text a report would go out as. Sends nothing."""
+    try:
+        text = tx.check_text(tx.encode_report(body.report_type, body.values, body.to, datetime.now(timezone.utc)))
+    except tx.TxError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return _tx_preview(text)
+
+
+@app.post("/api/tx/prepare")
+def api_tx_prepare(body: TxPrepareIn) -> dict:
+    """Final text plus a single-use confirm token (2 minutes). Sends nothing."""
+    now = datetime.now(timezone.utc)
+    source = "composer"
+    try:
+        if body.schedule_id is not None:
+            con = db.connect()
+            try:
+                row = con.execute(
+                    "SELECT to_dest, report_type, values_json FROM tx_schedule WHERE id = ? AND enabled = 1",
+                    (body.schedule_id,)).fetchone()
+            finally:
+                con.close()
+            if not row:
+                raise HTTPException(status_code=404, detail="no such active schedule")
+            text = tx.encode_report(row[1], json.loads(row[2]), row[0], now)
+            source = f"schedule:{body.schedule_id}"
+        else:
+            text = tx.encode_report(body.report_type or "", body.values, body.to or "", now)
+        text = tx.check_text(text)
+    except tx.TxError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    token, exp = tx_pending.add(text, now, source)
+    return {"token": token, "expires_at": exp.isoformat(), "source": source, **_tx_preview(text)}
+
+
+@app.post("/api/tx/send")
+def api_tx_send(body: TxSendIn) -> dict:
+    """Redeem a confirm token: send exactly the prepared text to JS8Call."""
+    now = datetime.now(timezone.utc)
+    try:
+        pending = tx_pending.take(body.token, now)
+    except tx.TxError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    msg_type = "TX.SEND_MESSAGE" if body.mode == "send" else "TX.SET_TEXT"
+    error = None
+    try:
+        send_js8call(msg_type, pending.text)
+    except tx.TxError as exc:
+        error = str(exc)
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        log_id = tx.log_tx(cur, now, pending.text, body.mode, pending.source,
+                           "sent" if error is None else f"error: {error}")
+        if error is None and pending.source.startswith("schedule:"):
+            tx.advance_schedule(cur, int(pending.source.split(":", 1)[1]), now, sent=True)
+        con.commit()
+    finally:
+        con.close()
+    if error:
+        raise HTTPException(status_code=502, detail=error)
+    print(f"[js8-tracker] TX {'sent' if body.mode == 'send' else 'put in JS8Call box'}: {pending.text}", flush=True)
+    return {"ok": True, "log_id": log_id, "text": pending.text, "mode": body.mode}
+
+
+@app.get("/api/tx/log")
+def api_tx_log(limit: int = Query(default=20, ge=1, le=200)) -> list[dict]:
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        return [dict(r) for r in con.execute("SELECT * FROM tx_log ORDER BY id DESC LIMIT ?", (limit,))]
+    finally:
+        con.close()
+
+
+def _parse_when(s: str) -> datetime:
+    try:
+        t = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="first_at must be an ISO time")
+    return (t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t).astimezone(timezone.utc)
+
+
+@app.get("/api/tx/schedule")
+def api_tx_schedule() -> dict:
+    now = datetime.now(timezone.utc)
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        rows = [dict(r) for r in con.execute(
+            "SELECT * FROM tx_schedule WHERE enabled = 1 ORDER BY next_due")]
+    finally:
+        con.close()
+    for r in rows:
+        r["values"] = json.loads(r.pop("values_json") or "{}")
+        r["due"] = datetime.fromisoformat(r["next_due"]) <= now
+    return {"items": rows, "due": [r for r in rows if r["due"]], "link": js8call_link()}
+
+
+@app.post("/api/tx/schedule")
+def api_tx_schedule_add(body: TxScheduleIn) -> dict:
+    now = datetime.now(timezone.utc)
+    try:
+        tx.encode_report(body.report_type, body.values, body.to, now)   # validate now, encode at send time
+    except tx.TxError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if not 0 <= body.repeat_minutes <= 7 * 24 * 60:
+        raise HTTPException(status_code=422, detail="repeat must be 0 (once) to 10080 minutes")
+    if 0 < body.repeat_minutes < 10:
+        raise HTTPException(status_code=422, detail="repeat no more often than every 10 minutes")
+    first = _parse_when(body.first_at)
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        cur.execute("""INSERT INTO tx_schedule (label, to_dest, report_type, values_json, next_due,
+                       repeat_minutes, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)""",
+                    (body.label, tx.check_destination(body.to), body.report_type.upper(),
+                     json.dumps(body.values), first.isoformat(), body.repeat_minutes, now.isoformat()))
+        sid = cur.lastrowid
+        con.commit()
+    finally:
+        con.close()
+    return {"id": sid, "next_due": first.isoformat()}
+
+
+@app.post("/api/tx/schedule/{sid}/skip")
+def api_tx_schedule_skip(sid: int) -> dict:
+    con = db.connect()
+    try:
+        tx.advance_schedule(con.cursor(), sid, datetime.now(timezone.utc), sent=False)
+        con.commit()
+    finally:
+        con.close()
+    return {"ok": True}
+
+
+@app.delete("/api/tx/schedule/{sid}")
+def api_tx_schedule_delete(sid: int) -> dict:
+    con = db.connect()
+    try:
+        n = con.execute("DELETE FROM tx_schedule WHERE id = ?", (sid,)).rowcount
+        con.commit()
+    finally:
+        con.close()
+    if not n:
+        raise HTTPException(status_code=404, detail="no such schedule")
+    return {"ok": True}
 
 
 # ---- CoT output to ATAK / WinTAK / iTAK (off until switched on) ----
