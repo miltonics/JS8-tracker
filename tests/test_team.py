@@ -13,7 +13,7 @@ NOW = datetime.now(timezone.utc)
 
 
 def ago(minutes):
-    return (NOW - timedelta(minutes=minutes)).isoformat()
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
 
 
 def ev(n, raw, src, dst=None, minutes=0, band="40m", snr=None, rx_snr=None, etype="snr_report"):

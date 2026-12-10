@@ -1255,6 +1255,22 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 .relay-ok { color: var(--green); font-family: var(--mono); }
 .relay-assumed { color: var(--amber); font-family: var(--mono); }
 .relay-none { color: var(--text-dim); }
+.held-card { padding: 6px 8px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
+.held-card.for-me { border-left-color: var(--amber); background: rgba(240,160,32,0.06); }
+.held-card.for-team { border-left-color: var(--cyan); }
+.held-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.held-status {
+  font-family: var(--mono); font-size: var(--fs-xs); padding: 0 5px; border-radius: 2px;
+  border: 1px solid var(--border2); text-transform: uppercase;
+}
+.held-status.stored    { border-color: var(--blue); color: var(--blue); }
+.held-status.announced { border-color: var(--amber); color: var(--amber); }
+.held-status.requested { border-color: var(--cyan); color: var(--cyan); }
+.held-status.delivered { border-color: var(--green-dim); color: var(--green); }
+.held-status.cleared   { color: var(--text-dim); }
+.held-route { font-size: var(--fs-sm); color: var(--text-dim); }
+.held-body { font-size: var(--fs-sm); margin-top: 3px; overflow-wrap: anywhere; }
+.held-steps { font-size: var(--fs-xs); color: var(--text-dim); margin-top: 2px; }
 .tac-btn {
   background: var(--bg3);
   border: 1px solid var(--border2);
@@ -1747,6 +1763,7 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       <div class="tac-tab"        data-tactab="reports" onclick="switchTacTab('reports')">Reports</div>
       <div class="tac-tab"        data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
       <div class="tac-tab"        data-tactab="team"    onclick="switchTacTab('team')">Team</div>
+      <div class="tac-tab"        data-tactab="held"    onclick="switchTacTab('held')" title="Messages stations are holding for others (store and forward)">Held</div>
     </div>
     <div class="tac-view active" id="tac-view-digest">
       <div class="tac-toolbar" id="tac-export-bar">
@@ -1761,6 +1778,17 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       </div>
       <div id="tac-digest-body" style="flex:1;overflow-y:auto;">
         <div class="empty-state">Loading digest…</div>
+      </div>
+    </div>
+    <div class="tac-view" id="tac-view-held">
+      <div class="tac-toolbar">
+        <div class="pill active" data-heldstatus="open" onclick="setHeldStatus('open', this)" title="Stored, announced or requested: not picked up yet">Waiting</div>
+        <div class="pill" data-heldstatus="all" onclick="setHeldStatus('all', this)" title="Include delivered and cleared">All</div>
+        <input class="tac-input" id="held-call" placeholder="Call filter" style="width:86px;" oninput="setHeldCall(this.value)">
+        <span class="tac-meta" id="held-counts" style="margin-left:auto;"></span>
+      </div>
+      <div id="held-list" style="flex:1;overflow-y:auto;">
+        <div class="empty-state">Loading…</div>
       </div>
     </div>
     <div class="tac-view" id="tac-view-team">
@@ -4002,6 +4030,7 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'reports') await fetchTacReports();
     if (forceAll || _tacTab === 'nets')    await fetchTacNets();
     await fetchTacTeam();
+    if (forceAll || _tacTab === 'held')    await fetchTacHeld();
   } catch (e) {}
 }
 
@@ -4056,6 +4085,87 @@ function _updateTacBadge(summary) {
   badge.textContent = summary.emergency_count > 0 ? `!${summary.emergency_count}` : String(total);
   badge.classList.remove('hidden');
   badge.classList.toggle('emerg', (summary.emergency_count || 0) > 0);
+}
+
+// ── HELD TRAFFIC (overheard store and forward) ───────────
+let _heldStatus = 'open';
+let _heldCall = '';
+let _heldData = null;
+
+function setHeldStatus(st, el) {
+  _heldStatus = st;
+  document.querySelectorAll('[data-heldstatus]').forEach(p => p.classList.toggle('active', p === el));
+  fetchTacHeld();
+}
+
+function setHeldCall(v) {
+  _heldCall = v.trim().toUpperCase();
+  clearTimeout(setHeldCall._t);
+  setHeldCall._t = setTimeout(fetchTacHeld, 300);
+}
+
+async function fetchTacHeld() {
+  const q = new URLSearchParams({ status: _heldStatus });
+  if (_heldCall) q.set('call', _heldCall);
+  const r = await fetch(`${API}/api/holding?${q}`);
+  if (!r.ok) return;
+  _heldData = await r.json();
+  renderHeld();
+}
+
+function _heldCallLink(c) {
+  if (!c) return '<span class="tac-meta">?</span>';
+  if (c.startsWith('@')) return `<span class="event-call grp">${escHtml(c)}</span>`;
+  return `<span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(c)}')">${escHtml(c)}</span>`;
+}
+
+const HELD_HELP = {
+  stored: 'Left with the holder (MSG TO:); not announced yet',
+  announced: 'Holder said it has it (YES MSG ID / heartbeat MSG ID)',
+  requested: 'Recipient asked for it (QUERY MSG n)',
+  delivered: 'Holder sent it to the recipient',
+  cleared: 'Holder said NO MSGS for the recipient',
+};
+
+function renderHeld() {
+  const el = document.getElementById('held-list');
+  const d = _heldData;
+  if (!el || !d) return;
+  const c = d.counts;
+  document.getElementById('held-counts').textContent =
+    `${c.stored + c.announced + c.requested} waiting · ${c.delivered} delivered · 7 days`;
+
+  const steps = m => [
+    m.stored_at && `stored ${fmtAge(m.stored_at)}`,
+    m.announced_at && `announced ${fmtAge(m.announced_at)}`,
+    m.requested_at && `requested ${fmtAge(m.requested_at)}`,
+    m.delivered_at && `delivered ${fmtAge(m.delivered_at)}${m.acked ? ', ACKed' : ''}`,
+  ].filter(Boolean).join(' · ');
+
+  const cards = d.messages.map(m => `<div class="held-card ${m.for_me ? 'for-me' : (m.for_team ? 'for-team' : '')}">
+      <div class="held-top">
+        <span class="held-status ${escHtml(m.status)}" title="${escHtml(HELD_HELP[m.status] || '')}">${escHtml(m.status)}</span>
+        ${_heldCallLink(m.holder)} <span class="held-route">holds for</span> ${_heldCallLink(m.recipient)}
+        ${m.originator ? `<span class="held-route">from</span> ${_heldCallLink(m.originator)}` : ''}
+        ${m.msg_id ? `<span class="tac-meta">#${escHtml(m.msg_id)}</span>` : ''}
+        ${m.for_me ? '<span class="team-reach recent">for you</span>' : (m.for_team ? '<span class="team-reach">team</span>' : '')}
+        <span class="tac-meta" style="margin-left:auto;">${fmtAge(m.last_at)}</span>
+      </div>
+      ${m.body ? `<div class="held-body">${escHtml(m.body)}</div>` : ''}
+      <div class="held-steps">${escHtml(steps(m))}</div>
+    </div>`).join('');
+
+  const empty = _heldStatus === 'open'
+    ? 'No messages waiting. Switch to All to see delivered ones.'
+    : 'No store-and-forward traffic heard in the last 7 days.';
+  const queries = d.queries.length
+    ? `<div class="tac-section-hdr"><span>Checking for mail (QUERY MSGS)</span><span>${d.queries.length}</span></div>` +
+      d.queries.map(q => `<div class="held-card"><div class="held-top">
+          ${_heldCallLink(q.requester)} <span class="held-route">asked</span> ${_heldCallLink(q.holder)}
+          <span class="tac-meta">${q.count}×</span>
+          <span class="tac-meta" style="margin-left:auto;">${fmtAge(q.last_at)}</span></div></div>`).join('')
+    : '';
+  el.innerHTML = (cards || `<div class="empty-state">${empty}</div>`) + queries;
 }
 
 // ── TEAM ROSTER ──────────────────────────────────────────

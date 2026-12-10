@@ -51,7 +51,9 @@ from models import (
 from digest_export import format_digest
 from relay_finder import Hear, HearingGraph, find_relays
 from parsing import (
+    JS8_BAND_MAP,
     canonical_call,
+    freq_to_band,
     AssembledMessage,
     FragmentBuffer,
     FrameAssembler,
@@ -98,7 +100,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.6.0"
+BUILD_TAG = "js8-tracker-0.6.1"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -108,27 +110,6 @@ JS8CALL_API_PORT = 2239
 
 # Band mapping — dial frequency (Hz) → band name
 # Matches within ±100 kHz of the center frequency
-JS8_BAND_MAP = [
-    (1_840_000,  "160m"),
-    (3_578_000,  "80m"),
-    (7_078_000,  "40m"),
-    (10_130_000, "30m"),
-    (14_078_000, "20m"),
-    (18_104_000, "17m"),
-    (21_078_000, "15m"),
-    (24_922_000, "12m"),
-    (28_078_000, "10m"),
-    (50_318_000, "6m"),
-]
-
-def freq_to_band(freq_hz: Optional[int]) -> Optional[str]:
-    """Map a dial frequency in Hz to a band name."""
-    if not freq_hz:
-        return None
-    for center, band in JS8_BAND_MAP:
-        if abs(freq_hz - center) <= 100_000:
-            return band
-    return f"{freq_hz // 1_000_000}m"  # fallback: raw MHz
 
 
 
@@ -2038,6 +2019,57 @@ def api_team_remove(callsign: str) -> dict:
     if not n:
         raise HTTPException(status_code=404, detail=f"{callsign.upper()} is not on the team")
     return {"removed": callsign.upper()}
+
+
+# ============================================================
+# Held traffic (overheard store-and-forward, see holding.py)
+# ============================================================
+
+HELD_STATUSES = ("stored", "announced", "requested", "delivered", "cleared")
+
+
+@app.get("/api/holding")
+def api_holding(
+    minutes: int = Query(default=10080, ge=1, le=20160),
+    status: Literal["open", "all"] = Query(default="open"),
+    call: Optional[str] = Query(default=None),
+) -> dict:
+    """Messages stations are holding for others, and who has been checking for mail."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    with STATUS_LOCK:
+        my_call = STATUS.get("my_call") or MYCALL
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        cur = con.cursor()
+        team = {r[0] for r in cur.execute("SELECT callsign FROM team_members").fetchall()}
+        clauses, params = ["last_at >= ?"], [cutoff]
+        if status == "open":
+            clauses.append("status IN ('stored', 'announced', 'requested')")
+        if call:
+            c = call.strip().upper()
+            clauses.append("(holder = ? OR recipient = ? OR originator = ?)")
+            params += [c, c, c]
+        rows = [dict(r) for r in cur.execute(
+            f"SELECT * FROM held_messages WHERE {' AND '.join(clauses)} ORDER BY last_at DESC LIMIT 300",
+            params).fetchall()]
+        counts = {s: 0 for s in HELD_STATUSES}
+        for r in cur.execute("SELECT status, COUNT(*) FROM held_messages WHERE last_at >= ? GROUP BY status",
+                             (cutoff,)).fetchall():
+            counts[r[0]] = r[1]
+        queries = [dict(r) for r in cur.execute(
+            "SELECT requester, holder, last_at, count, band FROM sf_queries WHERE last_at >= ? "
+            "ORDER BY last_at DESC LIMIT 50", (cutoff,)).fetchall()]
+    finally:
+        con.close()
+    for r in rows:
+        r["acked"] = bool(r["acked"])
+        r["for_me"] = r["recipient"] == my_call
+        r["for_team"] = r["recipient"] in team
+        r["by_me"] = my_call in (r["originator"], r["holder"])
+    rows.sort(key=lambda r: (not r["for_me"], not r["for_team"]))   # stable: newest first within each
+    return {"window_minutes": minutes, "my_call": my_call, "counts": counts, "messages": rows,
+            "queries": queries}
 
 
 EXPORT_MAX_EVENTS = 20000

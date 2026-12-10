@@ -6,14 +6,14 @@ Match their on-air formats for compatibility; write our own code.
 
 ## Now: receive-only
 
-- [x] 1. Incomplete-message flag: frame-flag reassembly per audio offset, missing_parts column, "partial" badge and filter (v0.5.6)
+- [x] 1. Incomplete-message flag: frame-flag reassembly per audio offset, missing_parts column, "partial" badge and filter (v0.5.6; lost-middle detection dropped in v0.6.1, timing is too noisy)
 - [x] 2. Digest export: Copy / Save .txt, Reports or Full log, "No callsigns" swaps calls for STN-n and cuts grids to 4 chars (v0.5.7)
 - [x] 3. Team roster: Tactical > Team tab and "+ Team" on station detail; last heard, latest check-in/SITREP, per-band two-way / one-way with decode and report SNR (v0.5.9)
 - [x] 4. Relay finder: "Relay paths" on station detail, "via" on Team cards; per band, each direction confirmed or assumed, R>X address (v0.6.0)
 
 ## Later: receive-only
 
-- [ ] 5. Holding-traffic view: track overheard MSG TO: / QUERY MSGS
+- [x] 5. Holding-traffic view: Tactical > Held; stored -> announced -> requested -> delivered/cleared per (holder, recipient, msg id), QUERY MSGS checks, backfilled from ALL.TXT (v0.6.1)
 - [ ] 6. Located reports on the map (SPOT, SALUTE, POSREP at their grid)
 - [ ] 7. Propagation / solar data panel (VOACAP overlay later, via et-voacap)
 - [ ] 8. CoT output to ATAK over UDP

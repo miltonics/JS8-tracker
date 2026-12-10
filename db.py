@@ -23,6 +23,7 @@ from models import (
     EventType,
     ParsedEvent,
 )
+import holding
 from parsing import canonical_call
 from tactical_parser import extract_tactical
 
@@ -39,6 +40,10 @@ DB_PRUNE_STATIONS_DAYS    = 30  # prune stations not heard for this long
 
 
 DB_PRUNE_INTERVAL_HOURS   = 1   # how often to run pruning
+DB_PRUNE_HELD_DAYS        = 14  # held-message tracking outlives the events behind it
+
+# JS8Call's decode log, read once to backfill held-message tracking
+from alltxt import DEFAULT_PATH as ALLTXT_PATH  # noqa: E402
 
 
 GRID_SOURCE_PRIORITY = ["transmitted", "reported", "lookup", "inferred", "unknown"]
@@ -265,9 +270,32 @@ def init_db() -> None:
             )
         """)
 
+        # ---- Overheard store-and-forward (see holding.py) ----
+        if holding.init_schema(cur):
+            _backfill_holding(cur)
+
         con.commit()
     finally:
         con.close()
+
+
+def _backfill_holding(cur: sqlite3.Cursor) -> None:
+    """First run on an existing database: fill held-message tracking from
+    JS8Call's ALL.TXT (whole frames), else from stored events. A brand-new
+    database has nothing to backfill."""
+    cur.execute("SELECT 1 FROM events LIMIT 1")
+    if cur.fetchone() is None:
+        return
+    path = ALLTXT_PATH
+    try:
+        if path and path.exists():
+            n = holding.rebuild_from_log(cur, path, days=DB_PRUNE_HELD_DAYS)
+            print(f"[js8-tracker] held messages: backfilled {n} store-and-forward steps from {path}",
+                  flush=True)
+            return
+    except Exception as exc:
+        print(f"[js8-tracker] held messages: ALL.TXT backfill failed ({exc}); using stored events", flush=True)
+    holding.rebuild(cur)
 
 
 def prune_db() -> int:
@@ -309,6 +337,9 @@ def prune_db() -> int:
             (station_cutoff,),
         )
         total_deleted += cur.rowcount
+
+        held_cutoff = (now - timedelta(days=DB_PRUNE_HELD_DAYS)).isoformat()
+        total_deleted += holding.prune(cur, held_cutoff)
 
         # Cascade: remove grids for stations that no longer exist
         cur.execute(
@@ -710,6 +741,8 @@ def store_event(event: ParsedEvent) -> None:
 
         # Tactical Phase 1: store reports and store-and-forward items
         _store_tactical_artifacts(con, event)
+        holding.record_event(con.cursor(), event.raw_text, event.source_station, event.target_station,
+                             event.group_name, event.timestamp, event.band)
 
         con.commit()
     finally:

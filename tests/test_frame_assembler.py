@@ -54,9 +54,9 @@ def test_missing_start():
 
 def test_missing_end_flushed_by_timeout():
     asm = FrameAssembler()
-    assert feed(asm, GHOSTNET[:3]) == []
-    assert asm.expire(now=30 + 30) == []          # still within 2 frames + 5 s
-    out = asm.expire(now=30 + 36)
+    assert feed(asm, GHOSTNET[:3]) == []          # last frame at t=30
+    assert asm.expire(now=30 + 15 * 15) == []     # still within 15 frames + 5 s
+    out = asm.expire(now=30 + 15 * 15 + 6)
     assert len(out) == 1 and out[0].missing == ["end"]
     assert out[0].text == "K9DGY: @GHOSTNET MSG TO: KF5HCR GLAD T"
 
@@ -69,16 +69,16 @@ def test_new_first_frame_closes_unfinished_message():
     assert out[1].text == "KB1IQS: @GHOSTNET SNR?"
 
 
-def test_lost_middle_frame_marked():
-    frames = GHOSTNET[:3] + GHOSTNET[4:]          # "O HELP WITH RELAYS, I" never decoded
-    times = [0, 15, 30, 60, 75]
+def test_late_frames_still_join():
+    # JS8Call decodes in passes; frames of one message can arrive minutes apart
+    # (the KB1IQS QUERY MSG 276 frames came 2 fast periods apart).
+    times = [0, 15, 30, 120, 135, 200]
     asm = FrameAssembler()
     out = []
-    for (bits, text), t in zip(frames, times):
+    for (bits, text), t in zip(GHOSTNET, times):
         out += asm.push(text, bits, 1193, 0, now=t)
-    assert len(out) == 1
-    assert out[0].missing == ["middle"]
-    assert "GLAD T … M SMACK" in out[0].text
+    assert [m.text for m in out] == [WHOLE]
+    assert out[0].complete
 
 
 def test_stations_on_different_offsets_do_not_mix():
@@ -102,10 +102,12 @@ def test_small_offset_drift_is_same_message():
     assert [m.text for m in out] == [WHOLE]
 
 
-@pytest.mark.parametrize("speed,step,ok", [(2, 6, True), (4, 30, True), (2, 20, False)])
-def test_timeout_follows_speed(speed, step, ok):
-    out = feed(FrameAssembler(), GHOSTNET, speed=speed, step=step)
-    assert (out[0].missing == []) is ok
+@pytest.mark.parametrize("speed,wait,flushed", [(2, 6 * 15 + 4, False), (2, 6 * 15 + 6, True),
+                                                 (4, 30 * 15 + 4, False), (4, 30 * 15 + 6, True)])
+def test_timeout_follows_speed(speed, wait, flushed):
+    asm = FrameAssembler()
+    feed(asm, GHOSTNET[:2], speed=speed, step=1)     # last frame at t=1
+    assert bool(asm.expire(now=1 + wait)) is flushed
 
 
 # ---- through the backend: RX.ACTIVITY packets to stored events ----

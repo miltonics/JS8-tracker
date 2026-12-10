@@ -12,7 +12,7 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
 - Connects to the JS8Call JSON API (port 2239) for richer data: spot grids, your own TX, band/frequency tracking
 - Classifies each decode: heartbeat, SNR report, directed message, group broadcast, HEARING, relay, etc.
 - Looks up station grid squares via HamQTH → callook.info → offline FCC database → offline Canadian database (fallback chain)
-- Reassembles long messages from their JS8 frames (using the frame flags JS8Call sends on its API) and marks messages that arrived with the start, middle or end missing
+- Reassembles long messages from their JS8 frames (using the frame flags JS8Call sends on its API) and marks messages that arrived with the start or end missing
 - Stores station state, connections, groups, and events in a local SQLite database
 - Automatically prunes old data (configurable retention)
 - Serves a browser UI at `http://127.0.0.1:5000` with:
@@ -26,6 +26,7 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
   - Drag-to-resize panels, collapsible panels, two-row header
   - Settings panel with font size, compact mode, connection fade
   - Team roster: follow chosen stations, with last heard, latest check-in/SITREP and per-band reachability (two-way or one-way, with SNR)
+  - Held traffic: overheard store-and-forward messages (MSG TO:, YES MSG ID, QUERY MSG, delivery, NO MSGS) tracked from stored to delivered, plus who is checking for mail; backfilled from JS8Call's ALL.TXT on first run
   - Relay finder: for any station, which stations have been heard with both of you on the same band, ranked, with the JS8 relay address (R>X)
   - Tactical digest export: copy to clipboard or save as .txt, reports only or the full log, with an option to replace callsigns with STN-n aliases
 

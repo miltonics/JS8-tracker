@@ -24,6 +24,7 @@ def temp_db(tmp_path, monkeypatch):
     """Point the backend at a fresh, empty database for one test."""
     db_file = tmp_path / "test.db"
     monkeypatch.setattr(db_module, "DB_PATH", str(db_file))
+    monkeypatch.setattr(db_module, "ALLTXT_PATH", tmp_path / "no-ALL.TXT")   # never read the real log
     backend.init_db()
     return str(db_file)
 

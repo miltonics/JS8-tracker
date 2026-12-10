@@ -466,6 +466,34 @@ class FragmentBuffer:
             return None
 
 
+JS8_BAND_MAP = [
+    (1_840_000,  "160m"),
+    (3_578_000,  "80m"),
+    (7_078_000,  "40m"),
+    (10_130_000, "30m"),
+    (14_078_000, "20m"),
+    (18_104_000, "17m"),
+    (21_078_000, "15m"),
+    (24_922_000, "12m"),
+    (28_078_000, "10m"),
+    (50_318_000, "6m"),
+]
+
+
+def freq_to_band(freq_hz: Optional[int]) -> Optional[str]:
+    """Map a dial frequency in Hz to a band name."""
+    if not freq_hz:
+        return None
+    for center, band in JS8_BAND_MAP:
+        if abs(freq_hz - center) <= 100_000:
+            return band
+    return f"{freq_hz // 1_000_000}m"  # fallback: raw MHz
+
+
+def freq_to_band_mhz(mhz: float) -> Optional[str]:
+    return freq_to_band(int(round(mhz * 1_000_000)))
+
+
 # ------------------------------------------------------------
 # Frame assembly from the JS8Call API (RX.ACTIVITY with BITS)
 # ------------------------------------------------------------
@@ -493,7 +521,7 @@ class AssembledMessage:
     offset: int
     speed: int
     frames: int
-    missing: list[str]          # subset of ["start", "middle", "end"], in that order
+    missing: list[str]          # subset of ["start", "end"], in that order
     rx_snr: Optional[int] = None  # mean decode SNR of the frames received
 
     @property
@@ -512,7 +540,6 @@ class _OpenMessage:
     parts: list[str]
     last_at: float
     missing_start: bool
-    missing_middle: bool = False
     snrs: list = None
 
     def __post_init__(self) -> None:
@@ -523,18 +550,23 @@ class _OpenMessage:
         missing = []
         if self.missing_start:
             missing.append("start")
-        if self.missing_middle:
-            missing.append("middle")
         if missing_end:
             missing.append("end")
         text = re.sub(r"\s+", " ", "".join(self.parts)).strip()
         return AssembledMessage(text=text[:FRAG_MAX_LEN], offset=self.offset, speed=self.speed,
-                                frames=sum(1 for p in self.parts if p != GAP_MARK),
+                                frames=len(self.parts),
                                 missing=missing,
                                 rx_snr=round(sum(self.snrs) / len(self.snrs)) if self.snrs else None)
 
 
-GAP_MARK = " … "
+# How long an unfinished message waits for its next frame, in frame periods.
+# JS8Call decodes in several passes, so frames of one message often arrive
+# late or bunched up: in ALL.TXT 1% of gaps inside complete messages are 13
+# or more periods. Waiting longer only delays flushing a message whose last
+# frame never comes; a new first frame on the same offset still closes it at
+# once. The same timing noise is why a lost middle frame cannot be detected:
+# JS8 frames carry no sequence number.
+EXPIRE_FRAME_PERIODS = 15
 
 
 class FrameAssembler:
@@ -580,10 +612,6 @@ class FrameAssembler:
                                    missing_start=True)
                 self._open[offset] = msg
                 key = offset
-            elif now - msg.last_at > 1.5 * frame_period(msg.speed):
-                # At least one frame between the last one and this one was lost.
-                msg.missing_middle = True
-                msg.parts.append(GAP_MARK)
 
             msg.parts.append(text)
             msg.last_at = now
@@ -598,7 +626,7 @@ class FrameAssembler:
         done = []
         for key in list(self._open):
             msg = self._open[key]
-            if now - msg.last_at > 2 * frame_period(msg.speed) + 5:
+            if now - msg.last_at > EXPIRE_FRAME_PERIODS * frame_period(msg.speed) + 5:
                 done.append(self._open.pop(key).finish(missing_end=True))
         return done
 
