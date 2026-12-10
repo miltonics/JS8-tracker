@@ -19,7 +19,7 @@ from typing import Optional, Literal
 import requests
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import uvicorn
@@ -48,6 +48,7 @@ from models import (
     ParsedEvent,
     utc_now,
 )
+from digest_export import format_digest
 from parsing import (
     AssembledMessage,
     FragmentBuffer,
@@ -95,7 +96,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.5.6"
+BUILD_TAG = "js8-tracker-0.5.7"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -1807,6 +1808,38 @@ def api_tactical_digest(
         ],
         "monitoring": monitoring,
     }
+
+
+EXPORT_MAX_EVENTS = 20000
+
+
+@app.get("/api/tactical/digest/export", response_class=PlainTextResponse)
+def api_tactical_digest_export(
+    minutes: int = Query(default=360, ge=1, le=10080),
+    band: Optional[str] = Query(default=None),
+    scope: Literal["reports", "full"] = Query(default="reports"),
+    anonymize: bool = Query(default=False),
+) -> PlainTextResponse:
+    """The digest as plain text, for saving or pasting into a message."""
+    digest = api_tactical_digest(minutes=minutes, band=band)
+    events: list[dict] = []
+    if scope == "full":
+        con = db.connect()
+        con.row_factory = sqlite3.Row
+        try:
+            clauses, params = _window_band_where(minutes, band)
+            where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+            rows = con.execute(
+                f"SELECT timestamp, band, raw_text, missing_parts, source_station, target_station FROM events {where} "
+                f"ORDER BY timestamp DESC LIMIT ?", params + [EXPORT_MAX_EVENTS],
+            ).fetchall()
+            events = [dict(r) for r in rows]
+        finally:
+            con.close()
+    with STATUS_LOCK:
+        my_call = STATUS.get("my_call") or MYCALL
+    text = format_digest(digest, events, scope=scope, anonymize=anonymize, my_call=my_call)
+    return PlainTextResponse(text)
 
 
 @app.get("/api/tactical/inbox")

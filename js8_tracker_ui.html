@@ -1212,6 +1212,19 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 }
 .tac-input:focus { border-color: var(--cyan); }
 .tac-btn {
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  padding: 1px 8px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.tac-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+.tac-btn.done { border-color: var(--green); color: var(--green); }
+.tac-btn.fail { border-color: var(--red); color: var(--red); }
+.tac-btn {
   background: var(--bg3);
   border: 1px solid var(--border2);
   color: var(--cyan);
@@ -1703,7 +1716,19 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
       <div class="tac-tab"        data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
     </div>
     <div class="tac-view active" id="tac-view-digest">
-      <div class="empty-state">Loading digest…</div>
+      <div class="tac-toolbar" id="tac-export-bar">
+        <span class="tac-meta">Export</span>
+        <div class="pill active" data-xscope="reports" onclick="setExportScope('reports', this)" title="Summary, priority traffic, reports, messages, bulletins, nets">Reports</div>
+        <div class="pill" data-xscope="full" onclick="setExportScope('full', this)" title="Everything above plus every event in the window">Full log</div>
+        <label class="tac-meta" style="display:flex;align-items:center;gap:3px;cursor:pointer;" title="Swap callsigns for STN-1, STN-2… and cut grids to 4 characters">
+          <input type="checkbox" id="tac-export-anon"> No callsigns
+        </label>
+        <button class="tac-btn" id="tac-export-copy" style="margin-left:auto;" onclick="exportDigest('copy')">Copy</button>
+        <button class="tac-btn" id="tac-export-save" onclick="exportDigest('save')">Save .txt</button>
+      </div>
+      <div id="tac-digest-body" style="flex:1;overflow-y:auto;">
+        <div class="empty-state">Loading digest…</div>
+      </div>
     </div>
     <div class="tac-view" id="tac-view-inbox">
       <div class="tac-toolbar">
@@ -3932,8 +3957,71 @@ function _updateTacBadge(summary) {
   badge.classList.toggle('emerg', (summary.emergency_count || 0) > 0);
 }
 
+// ── DIGEST EXPORT (file + clipboard) ─────────────────────
+let _exportScope = 'reports';
+
+function setExportScope(scope, el) {
+  _exportScope = scope;
+  document.querySelectorAll('#tac-export-bar [data-xscope]').forEach(p => p.classList.toggle('active', p === el));
+}
+
+function _flashButton(btn, label, cls) {
+  const orig = btn.dataset.label || btn.textContent;
+  btn.dataset.label = orig;
+  btn.textContent = label;
+  btn.classList.add(cls);
+  clearTimeout(btn._t);
+  btn._t = setTimeout(() => { btn.textContent = orig; btn.classList.remove('done', 'fail'); }, 1800);
+}
+
+async function _copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  if (!ok) throw new Error('copy refused');
+}
+
+async function exportDigest(action) {
+  const btn = document.getElementById(action === 'copy' ? 'tac-export-copy' : 'tac-export-save');
+  const anon = document.getElementById('tac-export-anon').checked;
+  try {
+    const q = _tacQueryParams({ scope: _exportScope, anonymize: anon ? 'true' : 'false' });
+    const r = await fetch(`${API}/api/tactical/digest/export?${q}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const text = await r.text();
+    if (action === 'copy') {
+      await _copyText(text);
+      _flashButton(btn, 'Copied', 'done');
+    } else {
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+      const name = `js8-digest-${_exportScope}${anon ? '-anon' : ''}-${stamp}Z.txt`;
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      _flashButton(btn, 'Saved', 'done');
+    }
+  } catch (err) {
+    console.error('digest export failed', err);
+    _flashButton(btn, 'Failed', 'fail');
+  }
+}
+
 function renderTacDigest() {
-  const el = document.getElementById('tac-view-digest');
+  const el = document.getElementById('tac-digest-body');
   if (!el || !_tacDigestData) return;
   const d = _tacDigestData;
   const s = d.summary || {};
