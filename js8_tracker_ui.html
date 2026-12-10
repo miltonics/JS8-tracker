@@ -324,6 +324,15 @@ button:disabled { cursor: not-allowed; }
 .snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
 .snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
 
+/* Propagation cloud (Prop tab switch, legend on the map) */
+.cloud-bar { flex-wrap: wrap; gap: 4px; }
+.cloud-switch { display: flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--text); cursor: pointer; margin-right: 4px; }
+.cloud-legend { background: rgba(10,14,20,0.85); border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px;
+                font-family: var(--mono); font-size: 10px; color: var(--text); line-height: 1.5; }
+.cloud-legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.cloud-legend .x { cursor: pointer; float: right; margin-left: 8px; color: var(--text-mute); }
+.cloud-legend .x:hover { color: var(--text); }
+
 /* Replies (Send tab) and Coverage tab */
 .rp-card { border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px; margin: 3px 0; background: var(--bg3); }
 .rp-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
@@ -2067,6 +2076,15 @@ table.prop-table td.now { background: var(--bg2); }
         <button class="tac-btn" onclick="setManualSolar()" title="Use these numbers until newer ones arrive (NOAA, or a #SWX report heard on air)">Set</button>
         <button class="tac-btn" id="prop-refresh" style="margin-left:auto;" onclick="refreshSolar()" title="Fetch from NOAA now (needs internet)">Fetch NOAA</button>
       </div>
+      <div class="tac-toolbar cloud-bar" title="A colour-coded cloud of propagation on the map, from your decodes and the SNR reports you get back">
+        <label class="cloud-switch"><input type="checkbox" id="cloud-on" onchange="setCloud({on: this.checked})"> Map cloud</label>
+        <div class="pill" data-cloudmode="in" onclick="setCloud({mode:'in'})" title="Coloured by the SNR of your decodes of each station">You hear</div>
+        <div class="pill" data-cloudmode="out" onclick="setCloud({mode:'out'})" title="Coloured by the SNR stations reported for you (needs SNR? or heartbeats)">Hear you</div>
+        <div class="pill" data-cloudmode="two" onclick="setCloud({mode:'two'})" title="Two-way / hear you only / you hear only">Two-way</div>
+        <select class="tac-input" id="cloud-win" onchange="setCloud({hours: +this.value})" title="Time window">
+          <option value="1">1h</option><option value="6">6h</option><option value="24">24h</option><option value="168">7d</option></select>
+        <select class="tac-input" id="cloud-band" onchange="setCloud({band: this.value})" title="Band"><option value="">all bands</option></select>
+      </div>
       <div id="prop-body" style="flex:1;overflow-y:auto;">
         <div class="empty-state">Loading…</div>
       </div>
@@ -2498,6 +2516,13 @@ const markerLayer = L.layerGroup().addTo(map);
 const lineLayer   = L.layerGroup().addTo(map);
 // Located reports (SPOT, SALUTE, POSREP, …): own layer so renderMap() leaves it alone
 const reportLayer = L.layerGroup().addTo(map);
+// Propagation cloud: blurred, colour-coded blobs per station grid, under the markers
+map.createPane('propCloud');
+map.getPane('propCloud').style.zIndex = 380;
+map.getPane('propCloud').style.pointerEvents = 'none';
+map.getPane('propCloud').style.filter = 'blur(10px)';
+const cloudRenderer = L.canvas({ pane: 'propCloud', padding: 0.5 });
+const cloudLayer = L.layerGroup().addTo(map);
 
 // ── OFFLINE BASEMAP ───────────────────────────────────────
 // Land, country borders, US state borders and a 10-degree graticule, drawn
@@ -2661,7 +2686,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.0";
+const UI_VERSION = "0.9.1";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4854,6 +4879,98 @@ async function prepareSnr(kind) {
   } catch (e) { alert('Could not reach the tracker'); }
 }
 
+// ── PROPAGATION CLOUD on the map (switched from the Prop tab) ──
+const CLOUD_KEY = 'js8t_prop_cloud';
+let _cloud = Object.assign({ on: false, mode: 'in', hours: 6, band: '' },
+  (() => { try { return JSON.parse(localStorage.getItem(CLOUD_KEY) || '{}'); } catch (e) { return {}; } })());
+let _cloudLegend = null;
+// SNR scale: JS8 decodes down to about -24 dB
+const CLOUD_SNR = [
+  { min: -6,   color: '#22c55e', label: 'strong (−6 and up)' },
+  { min: -14,  color: '#d4e157', label: 'good (−7 to −14)' },
+  { min: -20,  color: '#f59e0b', label: 'weak (−15 to −20)' },
+  { min: -999, color: '#ef4444', label: 'marginal (below −20)' },
+];
+const CLOUD_TWO = { 'two-way': '#22c55e', 'they hear you': '#f59e0b', 'you hear them': '#38bdf8' };
+
+function _cloudSnrColor(v) { return CLOUD_SNR.find(b => v >= b.min).color; }
+
+function setCloud(patch) {
+  Object.assign(_cloud, patch);
+  try { localStorage.setItem(CLOUD_KEY, JSON.stringify(_cloud)); } catch (e) {}
+  syncCloudControls();
+  drawCloud();
+}
+
+function syncCloudControls() {
+  const on = document.getElementById('cloud-on');
+  if (!on) return;
+  on.checked = _cloud.on;
+  document.querySelectorAll('[data-cloudmode]').forEach(p => p.classList.toggle('active', p.dataset.cloudmode === _cloud.mode));
+  document.getElementById('cloud-win').value = String(_cloud.hours);
+}
+
+async function drawCloud() {
+  if (!_cloud.on) {
+    cloudLayer.clearLayers();
+    if (_cloudLegend) { map.removeControl(_cloudLegend); _cloudLegend = null; }
+    return;
+  }
+  const q = new URLSearchParams({ days: _cloud.hours / 24 });
+  if (_cloud.band) q.set('band', _cloud.band);
+  let d;
+  try { const r = await fetch(`${API}/api/coverage?${q}`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
+  if (!_cloud.on) return;
+  const bandSel = document.getElementById('cloud-band');
+  if (bandSel) {
+    const bands = [...new Set([...d.bands, _cloud.band].filter(Boolean))].sort();
+    bandSel.innerHTML = '<option value="">all bands</option>' + bands.map(b => `<option ${b === _cloud.band ? 'selected' : ''}>${escHtml(b)}</option>`).join('');
+  }
+  cloudLayer.clearLayers();
+  let shown = 0;
+  for (const s of d.stations) {
+    if (!s.grid) continue;
+    const ll = gridToLatLon(s.grid);
+    if (!ll) continue;
+    let color;
+    if (_cloud.mode === 'two') color = CLOUD_TWO[s.status];
+    else {
+      const v = _cloud.mode === 'in' ? s.heard_here.median : s.heard_you.median;
+      if (v == null) continue;
+      color = _cloudSnrColor(v);
+    }
+    // Radius ~ a 4-char grid square; more readings, a little bigger and denser
+    const n = _cloud.mode === 'out' ? s.heard_you.n : s.heard_here.n + s.heard_you.n;
+    L.circle(ll, { renderer: cloudRenderer, radius: 90000 + Math.min(60000, n * 4000), stroke: false,
+                   fillColor: color, fillOpacity: Math.min(0.55, 0.28 + n * 0.02), interactive: false }).addTo(cloudLayer);
+    shown++;
+  }
+  drawCloudLegend(shown, d);
+}
+
+function drawCloudLegend(shown, d) {
+  if (_cloudLegend) map.removeControl(_cloudLegend);
+  _cloudLegend = L.control({ position: 'bottomleft' });
+  _cloudLegend.onAdd = () => {
+    const div = L.DomUtil.create('div', 'cloud-legend');
+    const what = { in: 'You hear (your decodes)', out: 'Hear you (their reports)', two: 'Two-way' }[_cloud.mode];
+    const win = { 1: '1h', 6: '6h', 24: '24h', 168: '7d' }[_cloud.hours] || _cloud.hours + 'h';
+    const rows = _cloud.mode === 'two'
+      ? Object.entries(CLOUD_TWO).map(([k, c]) => `<div><span class="sw" style="background:${c}"></span>${k}</div>`).join('')
+      : CLOUD_SNR.map(b => `<div><span class="sw" style="background:${b.color}"></span>${b.label}</div>`).join('');
+    const hint = !shown && _cloud.mode === 'out' ? '<div style="color:var(--text-mute)">No reports yet: send @GHOSTNET SNR?</div>'
+               : !shown ? '<div style="color:var(--text-mute)">Nothing in this window</div>' : '';
+    div.innerHTML = `<span class="x" title="Turn the cloud off">×</span><b>${what}</b> · ${win}${_cloud.band ? ' · ' + escHtml(_cloud.band) : ''}
+      <div style="color:var(--text-mute)">${shown} stations by grid</div>${rows}${hint}`;
+    div.querySelector('.x').onclick = () => setCloud({ on: false });
+    L.DomEvent.disableClickPropagation(div);
+    return div;
+  };
+  _cloudLegend.addTo(map);
+}
+
+setInterval(() => { if (_cloud.on) drawCloud(); }, 60000);
+
 // ── REPLIES to what you sent (Send tab) ───────────────────
 function _snrTxt(n) { return n == null ? '–' : (n > 0 ? '+' : '') + n; }
 
@@ -5923,6 +6040,8 @@ loadSettings();
 initDragHandles();
 fetchAllBands();
 switchTacTab(_tacTab);      // restore the last Tactical tab (also loads it)
+syncCloudControls();
+drawCloud();
 pollAll();
 fetchProp();
 setInterval(() => { if (!_replayNow) fetchStatus();      }, POLL_STATUS_MS);
