@@ -1195,14 +1195,15 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 }
 .tac-tabs {
   display: flex;
+  flex-wrap: wrap;            /* 11 tabs: wrap onto a second row rather than clip */
   border-bottom: 1px solid var(--border);
   background: var(--bg3);
   flex-shrink: 0;
 }
 .tac-tab {
-  flex: 1;
+  flex: 1 0 auto;
   text-align: center;
-  padding: 5px 4px;
+  padding: 5px 6px;
   font-family: var(--sans);
   font-size: var(--fs-sm);
   font-weight: 600;
@@ -1860,7 +1861,7 @@ table.prop-table td.now { background: var(--bg2); }
     <div class="panel-header">
       <span class="panel-title">Tactical Console</span>
       <div style="display:flex;align-items:center;gap:6px;">
-        <span class="tac-rx-tag" title="Strict passive listen-only mode">RX-ONLY</span>
+        <span class="tac-rx-tag" title="Transmits, frequency changes and posts happen only after you confirm each one">TX: CONFIRM</span>
         <button class="tac-btn" onclick="fetchTactical(true)" title="Refresh tactical views">↻</button>
       </div>
     </div>
