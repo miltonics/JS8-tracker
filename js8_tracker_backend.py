@@ -50,6 +50,7 @@ from models import (
 )
 from digest_export import format_digest
 from relay_finder import Hear, HearingGraph, find_relays
+import cot
 import geo
 import spaceweather
 from parsing import (
@@ -102,7 +103,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.6.3"
+BUILD_TAG = "js8-tracker-0.6.4"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -2153,6 +2154,94 @@ def api_tactical_inbox(
     }
 
 
+# ---- CoT output to ATAK / WinTAK / iTAK (off until switched on) ----
+
+COT_CONFIG_PATH = Path(__file__).parent / "cot_config.json"
+COT_TICK_SECONDS = 30
+COT_STATION_MINUTES = 60
+cot_bridge = cot.CotBridge(COT_CONFIG_PATH)
+
+
+def _cot_points(now: datetime) -> list:
+    cfg = cot_bridge.config
+    stale_h = cfg["stale_hours"]
+    since = (now - timedelta(hours=stale_h)).isoformat()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute(
+            "SELECT * FROM tactical_reports WHERE lat IS NOT NULL AND timestamp >= ? ORDER BY timestamp",
+            (since,),
+        ).fetchall()
+        points = [cot.report_point(_report_row_to_dict(r), stale_h) for r in rows]
+        if cfg["stations"]:
+            st_since = (now - timedelta(minutes=COT_STATION_MINUTES)).isoformat()
+            for r in con.execute(
+                "SELECT callsign, best_grid, last_heard_at, last_snr, last_band FROM stations "
+                "WHERE best_grid IS NOT NULL AND last_heard_at >= ? AND callsign != ?",
+                (st_since, MYCALL),
+            ).fetchall():
+                p = cot.station_point(r["callsign"], r["best_grid"], r["last_heard_at"], r["last_snr"],
+                                      r["last_band"], COT_STATION_MINUTES / 60)
+                if p:
+                    points.append(p)
+    finally:
+        con.close()
+    return points
+
+
+def _cot_worker() -> None:
+    time.sleep(10)
+    last_err = None
+    while True:
+        try:
+            if cot_bridge.config["enabled"]:
+                now = datetime.now(timezone.utc)
+                cot_bridge.tick(_cot_points(now), now)
+                if cot_bridge.last_error != last_err and cot_bridge.last_error:
+                    print(f"[js8-tracker] CoT send failed: {cot_bridge.last_error}", flush=True)
+                last_err = cot_bridge.last_error
+        except Exception as exc:
+            print(f"[js8-tracker] CoT worker: {exc}", flush=True)
+        time.sleep(COT_TICK_SECONDS)
+
+
+class CotConfigIn(BaseModel):
+    enabled: Optional[bool] = None
+    target: Optional[str] = None
+    host: Optional[str] = None
+    port: Optional[int] = None
+    stations: Optional[bool] = None
+    stale_hours: Optional[float] = None
+
+
+@app.get("/api/cot")
+def api_cot_status() -> dict:
+    return cot_bridge.status()
+
+
+@app.post("/api/cot")
+def api_cot_config(body: CotConfigIn) -> dict:
+    try:
+        cot_bridge.set_config({k: v for k, v in body.model_dump().items() if v is not None})
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return cot_bridge.status()
+
+
+@app.post("/api/cot/test")
+def api_cot_test() -> dict:
+    """Send one short-lived point at our grid, enabled or not, to check the link."""
+    with STATUS_LOCK:
+        grid = STATUS.get("my_grid") or ""
+    ll = geo.grid_to_latlon(grid) if grid else None
+    if not ll:
+        raise HTTPException(status_code=409, detail="own grid unknown: set it in Settings first")
+    now = datetime.now(timezone.utc)
+    ok = cot_bridge.send_point(cot.test_point(ll[0], ll[1], now), now)
+    return {"ok": ok, **cot_bridge.status()}
+
+
 # ---- Propagation: solar numbers, band guide, what we hear ----
 
 SPACE_WEATHER_REFRESH_MIN = 30
@@ -2488,6 +2577,7 @@ if __name__ == "__main__":
 
     threading.Thread(target=_assembler_expiry_worker, daemon=True, name="assembler-expiry").start()
     threading.Thread(target=_space_weather_worker, daemon=True, name="space-weather").start()
+    threading.Thread(target=_cot_worker, daemon=True, name="cot-out").start()
     api_thread = threading.Thread(target=js8call_api_listener, daemon=True, name="js8call-api")
     api_thread.start()
 

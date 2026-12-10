@@ -19,3 +19,4 @@ files.zip
 station_config.json
 .backup-before-*
 *.db.bak-*
+cot_config.json
