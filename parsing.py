@@ -83,8 +83,16 @@ NONCALL_WORDS = {
     "NO", "YES", "HEARING", "HEARING?", "ALLCALL", "APRSIS", "TO", "FROM",
     "CALL", "CALL?", "QSO", "73", "RR", "RRR", "FB", "GE", "GM", "GA",
     "GN", "TU", "PSE", "AGN", "SRI", "TEST", "DX", "QRP", "OM", "YL",
-    "ANY", "LUC", "RELAY", "Q", "SNR?"
+    "ANY", "LUC", "RELAY", "Q", "SNR?", "JS8", "JS8CALL",
 }
+
+# Shape of an amateur callsign (the base part, without /P or VE3/ additions):
+# a 1-2 letter, digit+letter(s) or letter+digit prefix, one digit, then 1-4
+# letters. KE8SWO, K9DGY, VA3FOJ, 2E0ABC, 9A1A, 4X1AB. Rejects band names
+# (40M), times (0100Z), grids (EN82, EN82PI) and garbled runs (K9DGYMSG).
+CALLSIGN_BASE_RE = re.compile(r"^(?:[A-Z]{1,2}|[0-9][A-Z]{1,2}|[A-Z][0-9])[0-9][A-Z]{1,4}$")
+# Marks that ride along with callsigns in JS8 text: relay "K9DGY>", queries "WR4ITH?"
+_CALL_STRIP = " ,:;>?<*.!()[]{}\"'"
 
 # Regex: text starts with a plausible callsign or @GROUP — i.e. a message header
 _FRAG_HEADER_RE = re.compile(
@@ -166,31 +174,39 @@ def parse_wsjtx_packet(packet: bytes) -> PacketParseResult:
                                  packet_type_name=None, parse_error=True)
 
 
+def canonical_call(token: Optional[str]) -> Optional[str]:
+    """
+    The base callsign in a token, or None if it is not a callsign.
+    "K9DGY>" -> "K9DGY", "KE8SWO/P" -> "KE8SWO", "VE3/KE8SWO" -> "KE8SWO",
+    "40M" -> None, "JS8CALL" -> None.
+    """
+    if not token:
+        return None
+    t = token.upper().strip(_CALL_STRIP)
+    if not t or t.startswith("@") or t in NONCALL_WORDS:
+        return None
+    if not re.fullmatch(r"[A-Z0-9]+(?:/[A-Z0-9]+){0,2}", t):
+        return None
+    parts = [p for p in t.split("/") if CALLSIGN_BASE_RE.match(p) and p not in NONCALL_WORDS]
+    if not parts:
+        return None
+    return max(parts, key=len)
+
+
 def normalize_call(call: str) -> str:
-    return call.split("/")[0].upper().strip(" ,:;")
+    """Base callsign, or the cleaned token when it is not a callsign."""
+    return canonical_call(call) or call.split("/")[0].upper().strip(_CALL_STRIP)
 
 
 def looks_like_callsign(token: str) -> bool:
-    t = token.upper().strip(" ,:;")
-    if not t or t.startswith("@"):
-        return False
-    if t in NONCALL_WORDS:
-        return False
-    if GRID_RE.fullmatch(t):
-        return False
-    if not re.search(r"[A-Z]", t):
-        return False
-    if not re.search(r"\d", t):
-        return False
-    if len(t) < 3 or len(t) > 15:
-        return False
-    return True
+    return canonical_call(token) is not None
 
 
 def first_callsign(tokens: list[str]) -> Optional[str]:
     for token in tokens:
-        if looks_like_callsign(token):
-            return normalize_call(token)
+        call = canonical_call(token)
+        if call:
+            return call
     return None
 
 
@@ -295,10 +311,11 @@ def classify_line(raw_text: str) -> Optional[ParsedEvent]:
             confidence = "high"
             # Parse any additional callsigns after HEARING as also-heard stations
             # e.g. "A: B HEARING C D E" means A heard B, C, D, and E
-            hearing_extras = [
-                t for t in right_tokens
-                if looks_like_callsign(t) and t != target_station
-            ]
+            hearing_extras = []
+            for t in right_tokens:
+                call = canonical_call(t)
+                if call and call != target_station and call not in hearing_extras:
+                    hearing_extras.append(call)
             if hearing_extras:
                 parser_note = f"also heard: {' '.join(hearing_extras)}"
         elif has_token("RELAY") and source_station and target_station:

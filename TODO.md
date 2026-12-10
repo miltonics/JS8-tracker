@@ -27,6 +27,8 @@ Match their on-air formats for compatibility; write our own code.
 
 ## Done
 
+- [x] Junk stations: strict callsign check in the parser, tools/clean_stations.py removed 1290 and merged 17 (v0.5.8)
+
 - [x] Graph view, POST /api/config, offline FCC/Canada lookups, start_radio.sh startup fix
 - [x] Replay flicker (confirmed gone 2026-12-10)
 - [x] v0.5.5 callsign/grid from the Settings panel

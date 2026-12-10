@@ -23,6 +23,7 @@ from models import (
     EventType,
     ParsedEvent,
 )
+from parsing import canonical_call
 from tactical_parser import extract_tactical
 
 DB_PATH = "js8_tracker_phase2.db"
@@ -350,6 +351,8 @@ def upsert_station(con: sqlite3.Connection, callsign: str, event: ParsedEvent, r
     For the source station the hearing is always 'direct' for A:B messages
     (A is the one transmitting); for the target it matches event.hearing_layer.
     """
+    if canonical_call(callsign) != callsign:
+        return  # not a clean callsign; never create a station for it
     now = event.timestamp
     snr = event.snr if role == "target" else None
 

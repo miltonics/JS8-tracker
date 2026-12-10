@@ -18,3 +18,4 @@ OLD/
 files.zip
 station_config.json
 .backup-before-*
+*.db.bak-*
