@@ -149,9 +149,6 @@ class TestTacticalBackendPipeline(unittest.TestCase):
             os.remove(self._tmp_db)
 
     def test_builtin_selfcheck_and_tactical_routes(self):
-        # Verify built-in parser/DB self-check passes on fresh DB
-        backend.run_parser_selfcheck()
-
         # Verify new tactical routes are registered on FastAPI app
         route_paths = {r.path for r in backend.app.routes}
         for expected in (

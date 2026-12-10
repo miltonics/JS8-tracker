@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Literal, Optional
 
@@ -68,3 +69,7 @@ class ParsedEvent:
     band: Optional[str] = None
     tactical_type: Optional[str] = None
     priority: str = "normal"
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
