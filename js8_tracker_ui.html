@@ -324,6 +324,19 @@ button:disabled { cursor: not-allowed; }
 .snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
 .snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
 
+/* Heartbeat heart next to your callsign */
+.mystation-row { display: flex; align-items: center; gap: 8px; }
+.hb-heart { position: relative; cursor: pointer; font-size: calc(var(--fs-xl) * 0.95); line-height: 1; color: var(--text-mute);
+            user-select: none; transition: transform 0.15s; }
+.hb-heart:hover { transform: scale(1.15); }
+.hb-heart.on { color: #e5484d; }
+.hb-heart.due { color: #e5484d; animation: hb-beat 1s infinite; }
+.hb-heart.pulse { animation: hb-beat 0.6s 3; }
+@keyframes hb-beat { 0%, 100% { transform: scale(1); } 30% { transform: scale(1.3); } 60% { transform: scale(0.95); } }
+.hb-acks { position: absolute; top: -4px; right: -12px; font-size: 9px; font-family: var(--mono); color: var(--text);
+           background: #7a1f22; border-radius: 6px; padding: 0 3px; line-height: 12px; }
+.hb-acks:empty { display: none; }
+
 /* Frequency under your callsign: click to change */
 .my-freq-click { color: var(--cyan); font-size: var(--fs-sm); cursor: pointer; display: inline-block;
                  border-bottom: 1px dashed transparent; }
@@ -1849,9 +1862,25 @@ table.prop-table td.now { background: var(--bg2); }
       <span class="panel-count" id="station-count">0</span>
     </div>
     <div id="mystation-card">
-      <div class="mystation-call" id="my-call">—</div>
+      <div class="mystation-row"><div class="mystation-call" id="my-call">—</div>
+        <span id="hb-heart" class="hb-heart" onclick="toggleHbBox()" title="Heartbeat: send one, repeat, and see who acknowledged">♡<span id="hb-acks" class="hb-acks"></span></span></div>
       <div class="mystation-meta" id="my-meta">local station</div>
       <div class="mystation-meta my-freq-click" id="my-freq" onclick="toggleQsyBox()" title="Change frequency (you confirm before anything changes)"></div>
+      <div id="hb-box" class="qsy-box" style="display:none;">
+        <div class="tx-row" style="margin:4px 0;">
+          <button class="tac-btn tx-go" onclick="prepareHb(false)" id="hb-send">Send heartbeat…</button>
+          <span class="rp-text" id="hb-text"></span>
+          <span class="qsy-close" onclick="toggleHbBox(false)" title="Close">✕</span>
+        </div>
+        <div class="tx-row" style="margin:2px 0;">
+          <label class="tx-lbl">Repeat</label>
+          <select class="tac-input" id="hb-repeat" onchange="saveHb({repeat_min: +this.value})" title="When due, the confirm dialog opens; nothing is sent without you"></select>
+          <label class="tx-lbl" style="margin-left:6px;">Grid</label>
+          <select class="tac-input" id="hb-grid" onchange="saveHb({grid_chars: +this.value})"><option value="4">4 chars</option><option value="6">6 chars</option></select>
+        </div>
+        <div class="tac-meta" id="hb-status"></div>
+        <div id="hb-recent"></div>
+      </div>
       <div id="qsy-box" class="qsy-box" style="display:none;">
         <div class="tx-row" style="margin:4px 0;">
           <input class="tac-input" id="qsy-freq" placeholder="7.108 or 7108" style="width:110px;"
@@ -2712,7 +2741,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.3";
+const UI_VERSION = "0.9.4";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4725,6 +4754,7 @@ function openTxModal(j, scheduleId, label, due) {
 function closeTxModal(cancelled) {
   if (cancelled && _txPending && _txPending.scheduleId) _txSnoozed[_txPending.scheduleId] = Date.now() + 5 * 60000;
   if (cancelled && _txPending && _txPending.due) _netSnoozed[_dueKey(_txPending.due)] = Date.now() + 5 * 60000;
+  if (cancelled && _txPending && _txPending.hb) _hbSnoozeUntil = Date.now() + 5 * 60000;
   _txPending = null;
   clearInterval(_txCountdown);
   document.getElementById('tx-modal').classList.remove('visible');
@@ -4744,13 +4774,19 @@ async function confirmTx(mode) {
       return;
     }
     closeTxModal(false);
-    fetchTxLog(); fetchTxSchedule();
+    fetchTxLog(); fetchTxSchedule(); setTimeout(fetchHb, 1000);
   } catch (e) {
     document.getElementById('txm-err').textContent = 'Could not reach the tracker.';
   }
 }
 
 async function skipTxSchedule() {
+  if (_txPending && _txPending.hb) {
+    await fetch(`${API}/api/hb/skip`, { method: 'POST' });
+    closeTxModal(false);
+    fetchHb();
+    return;
+  }
   if (_txPending && _txPending.due) {
     const d = _txPending.due;
     await fetch(`${API}/api/nets/skip`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -4906,6 +4942,82 @@ async function prepareSnr(kind) {
   } catch (e) { alert('Could not reach the tracker'); }
 }
 
+// ── HEARTBEAT: the heart next to your callsign ─────────────
+let _hb = null;
+let _hbLastAckKey = null;
+let _hbSnoozeUntil = 0;
+
+function toggleHbBox(show) {
+  const box = document.getElementById('hb-box');
+  const open = show === undefined ? box.style.display === 'none' : show;
+  box.style.display = open ? '' : 'none';
+  if (open) { document.getElementById('qsy-box').style.display = 'none'; renderHb(); fetchHb(); }
+}
+
+async function fetchHb() {
+  try { const r = await fetch(`${API}/api/hb`); if (!r.ok) return; _hb = await r.json(); } catch (e) { return; }
+  renderHb();
+  // A repeat heartbeat is due: ask (never send by itself)
+  if (_hb.due && !_txPending && Date.now() > _hbSnoozeUntil && !_replayNow) prepareHb(true);
+}
+
+function renderHb() {
+  const d = _hb;
+  if (!d) return;
+  const heart = document.getElementById('hb-heart');
+  const recentMin = d.last_sent_at ? (Date.now() - new Date(d.last_sent_at)) / 60000 : Infinity;
+  const live = recentMin < Math.max(30, (d.settings.repeat_min || 0) * 1.5);
+  heart.firstChild.textContent = live || d.settings.repeat_min ? '♥' : '♡';
+  heart.classList.toggle('on', live || !!d.settings.repeat_min);
+  heart.classList.toggle('due', !!d.due);
+  document.getElementById('hb-acks').textContent = live && d.last_acks ? d.last_acks : '';
+  const key = d.recent.length ? `${d.recent[0].ts}:${d.recent[0].answered_by}` : null;
+  if (_hbLastAckKey && key && key !== _hbLastAckKey && d.recent[0].answered_by) {
+    heart.classList.remove('pulse'); void heart.offsetWidth; heart.classList.add('pulse');
+  }
+  _hbLastAckKey = key;
+  heart.title = `Heartbeat: ${d.last_sent_at ? 'last ' + fmtAge(d.last_sent_at) + (d.last_acks ? `, ${d.last_acks} acknowledged` : '') : 'none sent yet'}` +
+    (d.settings.repeat_min ? ` · repeat every ${d.settings.repeat_min} min` : '') + '. Click for options.';
+  if (document.getElementById('hb-box').style.display === 'none') return;
+  document.getElementById('hb-text').textContent = d.text || '';
+  document.getElementById('hb-send').disabled = !d.text;
+  const rs = document.getElementById('hb-repeat');
+  rs.innerHTML = d.repeat_choices.map(m => `<option value="${m}">${m ? 'every ' + m + ' min' : 'off'}</option>`).join('');
+  rs.value = String(d.settings.repeat_min);
+  document.getElementById('hb-grid').value = String(d.settings.grid_chars);
+  document.getElementById('hb-status').textContent = d.error ? d.error
+    : (d.settings.repeat_min ? `Next ${d.due ? 'due now' : 'at ' + _utcHM(d.next_at)}; you confirm each one. ` : '') +
+      'Heartbeats from JS8Call\'s own HB timer count here too.';
+  document.getElementById('hb-recent').innerHTML = d.recent.length ? d.recent.map(it => {
+    const st = it.status === 'answered' ? `<span class="rp-st answered">${it.answered_by} ack</span>`
+      : it.status === 'waiting' ? '<span class="rp-st waiting">waiting…</span>' : '<span class="rp-st none">no ack</span>';
+    const acks = it.replies.map(x => `<span class="rp-chip" title="you hear them ${_snrTxt(x.you_hear_them)}" onclick="selectStation('${escHtml(x.call)}')">${escHtml(x.call)} <span style="color:var(--text-mute)">${_snrTxt(x.they_hear_you)}</span></span>`).join('');
+    return `<div class="rp-card"><div class="rp-top"><span class="tac-meta">${_utcHM(it.ts)}${it.band ? ' · ' + escHtml(it.band) : ''}</span>${st}
+      <span class="tac-meta" style="margin-left:auto;">${fmtAge(it.ts)}</span></div>${acks ? `<div class="rp-replies">${acks}</div>` : ''}</div>`;
+  }).join('') : '<div class="tac-meta">No heartbeats yet.</div>';
+}
+
+async function saveHb(patch) {
+  try {
+    const r = await fetch(`${API}/api/hb/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); alert(typeof j.detail === 'string' ? j.detail : 'Could not save'); }
+  } catch (e) {}
+  fetchHb();
+}
+
+async function prepareHb(repeat) {
+  try {
+    const r = await fetch(`${API}/api/hb/prepare`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repeat }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { if (!repeat) alert(typeof j.detail === 'string' ? j.detail : 'Cannot prepare'); else _hbSnoozeUntil = Date.now() + 5 * 60000; return; }
+    openTxModal(j, null);
+    _txPending.hb = repeat;
+    document.getElementById('txm-title').textContent = repeat ? 'Heartbeat due. Transmit?' : 'Send a heartbeat?';
+    document.getElementById('txm-skip').style.display = repeat ? '' : 'none';
+  } catch (e) {}
+}
+
 // ── FREQUENCY CHANGE from the station card (confirmed like every change) ──
 let _curDialHz = null;
 
@@ -4913,7 +5025,7 @@ function toggleQsyBox(show) {
   const box = document.getElementById('qsy-box');
   const open = show === undefined ? box.style.display === 'none' : show;
   box.style.display = open ? '' : 'none';
-  if (open) { fetchQsyRecent(); setTimeout(() => document.getElementById('qsy-freq').focus(), 0); }
+  if (open) { document.getElementById('hb-box').style.display = 'none'; fetchQsyRecent(); setTimeout(() => document.getElementById('qsy-freq').focus(), 0); }
 }
 
 async function fetchQsyRecent() {
@@ -6180,6 +6292,8 @@ setInterval(() => { if (!_replayNow) fetchAllBands();    }, 30000);
 setInterval(() => { if (!_replayNow) fetchProp();        }, 60000);
 setInterval(fetchTxSchedule, 15000);   // due schedules ask for confirmation, even in replay
 setInterval(fetchNets, 15000);         // due net switches / returns / heartbeats ask too
+setInterval(fetchHb, 15000);           // the heart; a due repeat heartbeat asks too
+fetchHb();
 
 // Refresh ages on station list every 30s without a full API call
 setInterval(() => {

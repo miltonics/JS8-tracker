@@ -55,6 +55,7 @@ import tx
 import nets
 import inbox
 import coverage
+import hb
 import alltxt
 import geo
 import spaceweather
@@ -108,7 +109,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.3"
+BUILD_TAG = "js8-tracker-0.9.4"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -2398,6 +2399,8 @@ def api_tx_send(body: TxSendIn) -> dict:
             tx.advance_schedule(cur, int(pending.source.split(":", 1)[1]), now, sent=True)
         if error is None and pending.source.startswith("net-hb:"):
             nets.note_heartbeat(cur, now)
+        if error is None and pending.source in ("hb", "hb:repeat"):
+            hb.note_sent(cur, now)
         con.commit()
     finally:
         con.close()
@@ -3061,6 +3064,79 @@ def _coverage_worker() -> None:
     while True:
         sync_coverage()
         time.sleep(COVERAGE_SYNC_S)
+
+
+class HbSettingsIn(BaseModel):
+    repeat_min: Optional[int] = None
+    grid_chars: Optional[int] = None
+
+
+class HbPrepareIn(BaseModel):
+    repeat: bool = False          # opened by the repeat timer (the dialog offers Skip)
+
+
+@app.get("/api/hb")
+def api_hb() -> dict:
+    my_call, my_grid = _tx_context()[:2]
+    con = db.connect()
+    try:
+        return hb.overview(con.cursor(), my_call, my_grid, datetime.now(timezone.utc))
+    finally:
+        con.close()
+
+
+@app.post("/api/hb/settings")
+def api_hb_settings(body: HbSettingsIn) -> dict:
+    con = db.connect()
+    try:
+        try:
+            st = hb.save_settings(con.cursor(), body.repeat_min, body.grid_chars)
+        except hb.HbError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        con.commit()
+    finally:
+        con.close()
+    return st
+
+
+@app.post("/api/hb/prepare")
+def api_hb_prepare(body: HbPrepareIn) -> dict:
+    """A heartbeat as a transmit confirmation. Sends nothing."""
+    now = datetime.now(timezone.utc)
+    my_call, my_grid = _tx_context()[:2]
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        st = hb.settings(cur)
+        last = hb.last_sent(cur, st)
+    finally:
+        con.close()
+    try:
+        text = tx.check_text(hb.text_for(my_grid, st["grid_chars"]))
+    except (hb.HbError, tx.TxError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    source = "hb:repeat" if body.repeat else "hb"
+    token, exp = tx_pending.add(text, now, source)
+    warnings = []
+    if last:
+        mins = (now - datetime.fromisoformat(last)).total_seconds() / 60
+        if mins < 10:
+            warnings.append(f"Your last heartbeat went out {int(mins)} min ago (JS8Call's own HB timer counts too).")
+    if body.repeat:
+        warnings.append(f"Repeat every {st['repeat_min']} min. Skip waits for the next slot.")
+    return {"kind": "tx", "token": token, "expires_at": exp.isoformat(), "source": source,
+            "warnings": warnings, **_tx_preview(text)}
+
+
+@app.post("/api/hb/skip")
+def api_hb_skip() -> dict:
+    con = db.connect()
+    try:
+        hb.skip(con.cursor(), datetime.now(timezone.utc))
+        con.commit()
+    finally:
+        con.close()
+    return {"ok": True}
 
 
 @app.get("/api/replies")

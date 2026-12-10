@@ -209,12 +209,13 @@ def sync(con, path: Path, my_call: str, now: Optional[datetime] = None) -> dict:
 
 # ---- item 13: replies ------------------------------------------------------------------
 
-def replies(cur, my_call: str, now: datetime, limit: int = 30, include_all: bool = False) -> list[dict]:
+def replies(cur, my_call: str, now: datetime, limit: int = 30, include_all: bool = False,
+            kinds: Optional[list[str]] = None) -> list[dict]:
     me = (my_call or "").upper()
-    if include_all:
+    if include_all and not kinds:
         cur.execute("SELECT ts, band, text, kind, target FROM tx_sent ORDER BY ts DESC LIMIT ?", (limit,))
     else:
-        kinds = list(EXPECTS)
+        kinds = kinds or list(EXPECTS)
         cur.execute(f"SELECT ts, band, text, kind, target FROM tx_sent WHERE kind IN ({','.join('?' * len(kinds))}) "
                     "ORDER BY ts DESC LIMIT ?", (*kinds, limit))
     out = []

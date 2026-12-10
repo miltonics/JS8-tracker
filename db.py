@@ -29,6 +29,7 @@ import spaceweather
 import tx
 import nets
 import coverage
+import hb
 from parsing import canonical_call
 from tactical_parser import extract_tactical
 
@@ -298,6 +299,7 @@ def init_db() -> None:
         tx.init_schema(cur)
         nets.init_schema(cur)
         coverage.init_schema(cur)
+        hb.init_schema(cur)
 
         con.commit()
     finally:
