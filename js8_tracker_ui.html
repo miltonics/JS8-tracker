@@ -2135,6 +2135,9 @@ table.prop-table td.now { background: var(--bg2); }
       <div class="tac-toolbar cloud-bar" title="A colour-coded cloud of propagation on the map, from your decodes and the SNR reports you get back">
         <label class="cloud-switch"><input type="checkbox" id="cloud-on" onchange="setCloud({on: this.checked})"> Map cloud</label>
         <div class="pill" data-cloudmode="in" onclick="setCloud({mode:'in'})" title="Coloured by the SNR of your decodes of each station">You hear</div>
+        <select class="tac-input" id="cloud-norm" onchange="setCloud({norm: this.value === '1'})"
+                title="vs usual: each station against its own usual SNR here (last 90 days, same band), so its power and antenna cancel out">
+          <option value="1">vs usual</option><option value="0">raw SNR</option></select>
         <div class="pill" data-cloudmode="out" onclick="setCloud({mode:'out'})" title="Coloured by the SNR stations reported for you (needs SNR? or heartbeats)">Hear you</div>
         <div class="pill" data-cloudmode="two" onclick="setCloud({mode:'two'})" title="Two-way / hear you only / you hear only">Two-way</div>
         <select class="tac-input" id="cloud-win" onchange="setCloud({hours: +this.value})" title="Time window">
@@ -2741,7 +2744,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.4";
+const UI_VERSION = "0.9.5";
 let _replayNow = null;
 
 function _nowMs() {
@@ -5056,7 +5059,7 @@ async function prepareManualQsy(freq) {
 
 // ── PROPAGATION CLOUD on the map (switched from the Prop tab) ──
 const CLOUD_KEY = 'js8t_prop_cloud';
-let _cloud = Object.assign({ on: false, mode: 'in', hours: 6, band: '' },
+let _cloud = Object.assign({ on: false, mode: 'in', hours: 6, band: '', norm: true },
   (() => { try { return JSON.parse(localStorage.getItem(CLOUD_KEY) || '{}'); } catch (e) { return {}; } })());
 let _cloudLegend = null;
 // SNR scale: JS8 decodes down to about -24 dB
@@ -5083,6 +5086,9 @@ function syncCloudControls() {
   on.checked = _cloud.on;
   document.querySelectorAll('[data-cloudmode]').forEach(p => p.classList.toggle('active', p.dataset.cloudmode === _cloud.mode));
   document.getElementById('cloud-win').value = String(_cloud.hours);
+  const norm = document.getElementById('cloud-norm');
+  norm.value = _cloud.norm ? '1' : '0';
+  norm.style.display = _cloud.mode === 'in' ? '' : 'none';
 }
 
 async function drawCloud() {
@@ -5093,6 +5099,8 @@ async function drawCloud() {
   }
   const q = new URLSearchParams({ days: _cloud.hours / 24 });
   if (_cloud.band) q.set('band', _cloud.band);
+  const norm = _cloud.mode === 'in' && _cloud.norm;
+  if (norm) q.set('vs_usual', 'true');
   let d;
   try { const r = await fetch(`${API}/api/coverage?${q}`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
   if (!_cloud.on) return;
@@ -5103,42 +5111,61 @@ async function drawCloud() {
   }
   cloudLayer.clearLayers();
   // Points: one per station with a grid and a value for this mode
-  const pts = [];
+  const pts = [], noBase = [];
   for (const st of d.stations) {
     const ll = st.grid && gridToLatLon(st.grid);
     if (!ll) continue;
-    const v = _cloud.mode === 'in' ? st.heard_here.median : _cloud.mode === 'out' ? st.heard_you.median : st.status;
-    if (v == null) continue;
+    const v = norm ? st.heard_here.vs_usual
+      : _cloud.mode === 'in' ? st.heard_here.median : _cloud.mode === 'out' ? st.heard_you.median : st.status;
+    if (v == null) { if (norm && st.heard_here.n) noBase.push({ lat: ll[0], lon: ll[1], st }); continue; }
     pts.push({ lat: ll[0], lon: ll[1], v, st });
   }
-  if (pts.length) drawCloudField(pts);
+  if (pts.length) drawCloudField(pts, norm);
   for (const p of pts) {          // the real readings, crisp on top of the blurred field
-    const c = _cloud.mode === 'two' ? CLOUD_TWO[p.v] : _cloudSnrColor(p.v);
-    const tip = _cloud.mode === 'two' ? `${p.st.call} · ${p.v}` :
-      `${p.st.call} ${p.st.grid} · ${_cloud.mode === 'in' ? 'you hear' : 'hears you'} ${_snrTxt(p.v)} (median of ${_cloud.mode === 'in' ? p.st.heard_here.n : p.st.heard_you.n})`;
+    const c = norm ? _rgbCss(_normRgb(p.v)) : _cloud.mode === 'two' ? CLOUD_TWO[p.v] : _cloudSnrColor(p.v);
+    let tip;
+    if (norm) {
+      const u = p.st.heard_here.usual.map(x => `${_snrTxt(x.median)} on ${x.band} (${x.n} over ${x.days} days)`).join(', ');
+      tip = `${p.st.call} ${p.st.grid} · now ${_snrTxt(p.st.heard_here.median)}, usual ${u} · ` +
+            `${Math.abs(p.v) < 1 ? 'about usual' : `${Math.abs(p.v)} dB ${p.v > 0 ? 'better' : 'worse'} than usual`}`;
+    } else if (_cloud.mode === 'two') tip = `${p.st.call} · ${p.v}`;
+    else tip = `${p.st.call} ${p.st.grid} · ${_cloud.mode === 'in' ? 'you hear' : 'hears you'} ${_snrTxt(p.v)} (median of ${_cloud.mode === 'in' ? p.st.heard_here.n : p.st.heard_you.n})`;
     L.circleMarker([p.lat, p.lon], { radius: 3, color: '#0b0f14', weight: 1, fillColor: c, fillOpacity: 1 })
       .bindTooltip(tip, { direction: 'top' }).addTo(cloudLayer);
   }
+  for (const p of noBase) {       // heard, but no history to compare with yet: hollow, not in the field
+    L.circleMarker([p.lat, p.lon], { radius: 3, color: '#9ca3af', weight: 1, fill: false })
+      .bindTooltip(`${p.st.call} ${p.st.grid} · now ${_snrTxt(p.st.heard_here.median)} · no usual yet (needs 10 readings on 3 days)`, { direction: 'top' })
+      .addTo(cloudLayer);
+  }
   const shown = pts.length;
+  _cloudNoBase = noBase.length;
   drawCloudLegend(shown, d);
 }
 
 // Continuous SNR colour for the field, matching the legend's four bands
 const CLOUD_STOPS = [[-22, [239, 68, 68]], [-17.5, [245, 158, 11]], [-10.5, [212, 225, 87]], [-5, [34, 197, 94]]];
-function _cloudRgb(v) {
-  if (v <= CLOUD_STOPS[0][0]) return CLOUD_STOPS[0][1];
-  for (let i = 1; i < CLOUD_STOPS.length; i++) {
-    const [b, cb] = CLOUD_STOPS[i], [a, ca] = CLOUD_STOPS[i - 1];
+function _cloudRgb(v) { return _lerpStops(CLOUD_STOPS, v); }
+// "vs usual": blue = worse than that station's usual here, grey = usual, green = better
+const NORM_STOPS = [[-8, [59, 130, 246]], [-3, [147, 197, 253]], [0, [163, 163, 163]], [3, [134, 239, 172]], [8, [34, 197, 94]]];
+const NORM_LEGEND = [[8, 'much better (+6 dB or more)'], [3, 'better'], [0, 'usual'], [-3, 'worse'], [-8, 'much worse (−6 dB or more)']];
+let _cloudNoBase = 0;
+function _lerpStops(stops, v) {
+  if (v <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    const [b, cb] = stops[i], [a, ca] = stops[i - 1];
     if (v <= b) { const t = (v - a) / (b - a); return ca.map((x, k) => Math.round(x + (cb[k] - x) * t)); }
   }
-  return CLOUD_STOPS[CLOUD_STOPS.length - 1][1];
+  return stops[stops.length - 1][1];
 }
+function _normRgb(v) { return _lerpStops(NORM_STOPS, v); }
+function _rgbCss(c) { return `rgb(${c[0]},${c[1]},${c[2]})`; }
 const CLOUD_TWO_RGB = { 'two-way': [34, 197, 94], 'they hear you': [245, 158, 11], 'you hear them': [56, 189, 248] };
 const CLOUD_REACH_KM = 600;     // the field fades out this far from the nearest real station
 
 // Fill the area between stations: inverse-distance weighting of nearby stations,
 // computed per few pixels in the map's own projection, drawn as one image.
-function drawCloudField(pts) {
+function drawCloudField(pts, norm) {
   const Z = 5, STEP = 4;                         // fixed zoom for the raster; pixels per cell
   const padDeg = CLOUD_REACH_KM / 111;
   const lats = pts.map(p => p.lat), lons = pts.map(p => p.lon);
@@ -5171,7 +5198,7 @@ function drawCloudField(pts) {
       if (dmin2 === Infinity) continue;
       let rgb;
       if (_cloud.mode === 'two') rgb = CLOUD_TWO_RGB[Object.entries(cat).sort((a, b) => b[1] - a[1])[0][0]];
-      else rgb = _cloudRgb(vsum / wsum);
+      else rgb = norm ? _normRgb(vsum / wsum) : _cloudRgb(vsum / wsum);
       const fade = Math.pow(1 - Math.sqrt(dmin2) / R, 0.8);
       const i = (y * cols + x) * 4;
       img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2];
@@ -5188,9 +5215,13 @@ function drawCloudLegend(shown, d) {
   _cloudLegend = L.control({ position: 'bottomleft' });
   _cloudLegend.onAdd = () => {
     const div = L.DomUtil.create('div', 'cloud-legend');
-    const what = { in: 'You hear (your decodes)', out: 'Hear you (their reports)', two: 'Two-way' }[_cloud.mode];
+    const norm = _cloud.mode === 'in' && _cloud.norm;
+    const what = norm ? 'You hear, vs usual' : { in: 'You hear (your decodes)', out: 'Hear you (their reports)', two: 'Two-way' }[_cloud.mode];
     const win = { 1: '1h', 6: '6h', 24: '24h', 168: '7d' }[_cloud.hours] || _cloud.hours + 'h';
-    const rows = _cloud.mode === 'two'
+    const rows = norm
+      ? NORM_LEGEND.map(([v, k]) => `<div><span class="sw" style="background:${_rgbCss(_normRgb(v))}"></span>${k}</div>`).join('') +
+        `<div style="color:var(--text-mute)">each station vs its own usual here (90 days, same band)${_cloudNoBase ? `; ${_cloudNoBase} new, hollow` : ''}</div>`
+      : _cloud.mode === 'two'
       ? Object.entries(CLOUD_TWO).map(([k, c]) => `<div><span class="sw" style="background:${c}"></span>${k}</div>`).join('')
       : CLOUD_SNR.map(b => `<div><span class="sw" style="background:${b.color}"></span>${b.label}</div>`).join('');
     const hint = !shown && _cloud.mode === 'out' ? '<div style="color:var(--text-mute)">No reports yet: send @GHOSTNET SNR?</div>'

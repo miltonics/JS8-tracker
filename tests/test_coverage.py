@@ -160,3 +160,50 @@ def test_long_read_commits_in_batches(tmp_path, monkeypatch):
         def commit(self): calls.append(1); self.con.commit()
     coverage.sync(Spy(c), p, ME, now=NOW)
     assert len(calls) >= 3
+
+
+def _obs(cur, rows):
+    cur.executemany("INSERT OR IGNORE INTO rf_obs (ts, call, dir, band, snr, kind) VALUES (?, ?, 'in', ?, ?, 'msg')", rows)
+
+
+def test_vs_usual_cancels_station_strength():
+    from datetime import timedelta
+    c = sqlite3.connect(":memory:")
+    cur = c.cursor()
+    coverage.init_schema(cur)
+    cur.execute("CREATE TABLE stations (callsign TEXT PRIMARY KEY, best_grid TEXT)")
+    # LOUD runs big power: usually +5 here; QRP is usually -18. History: 12 readings over 4 days each
+    hist = []
+    for i in range(12):
+        t = (NOW - timedelta(days=2 + i % 4, minutes=i)).isoformat()
+        hist += [(t, "LOUD1", "40m", 5), (t, "QRP1", "40m", -18), (t, "NEW1" if i < 3 else "NEW2", "40m", -10)]
+    _obs(cur, hist)
+    # last hour: LOUD is +1 (raw: strong, but 4 dB under its usual); QRP is -14 (raw: weak, but 4 dB better)
+    now_rows = [((NOW - timedelta(minutes=m)).isoformat(), call, "40m", v)
+                for m, call, v in ((5, "LOUD1", 1), (6, "QRP1", -14), (7, "NEW1", -9), (8, "LOUD1", 1))]
+    _obs(cur, now_rows)
+    d = coverage.coverage(cur, ME, "EN82", NOW, days=1 / 24, vs_usual=True)
+    st = {s["call"]: s["heard_here"] for s in d["stations"]}
+    assert st["LOUD1"]["median"] == 1 and st["LOUD1"]["vs_usual"] == -4
+    assert st["QRP1"]["median"] == -14 and st["QRP1"]["vs_usual"] == 4
+    assert st["LOUD1"]["usual"] == [{"band": "40m", "median": 5, "n": 12, "days": 4}]
+    assert st["NEW1"]["vs_usual"] is None            # 3 readings: no usual yet
+    assert d["baseline"]["min_n"] == coverage.BASELINE_MIN_N
+    # a band with no history of its own is not compared with the 40m usual
+    _obs(cur, [((NOW - timedelta(minutes=3)).isoformat(), "QRP1", "20m", 10)])
+    q = {s["call"]: s["heard_here"] for s in coverage.coverage(cur, ME, "EN82", NOW, days=1 / 24, vs_usual=True)["stations"]}
+    assert q["QRP1"]["vs_usual"] == 4 and [u["band"] for u in q["QRP1"]["usual"]] == ["40m"]
+    assert "vs_usual" not in coverage.coverage(cur, ME, "EN82", NOW, days=1 / 24)["stations"][0]["heard_here"]
+
+
+def test_bad_snr_readings_dropped(tmp_path):
+    p = tmp_path / "ALL.TXT"
+    p.write_text("\n".join([rx("2026-12-10 21:00:30", -60, "KI4HDU: @HB HEARTBEAT EM85"),
+                            rx("2026-12-10 21:01:00", -12, "KI4HDU: @HB HEARTBEAT EM85")]) + "\n")
+    c = sqlite3.connect(":memory:")
+    coverage.init_schema(c.cursor())
+    coverage.sync(c, p, ME, now=NOW)
+    assert [r[0] for r in c.execute("SELECT snr FROM rf_obs")] == [-12]
+    c.execute("INSERT INTO rf_obs VALUES ('2026-12-01T00:00:00+00:00', 'OLD', 'in', '40m', -61, 'msg')")
+    coverage.init_schema(c.cursor())                  # stored before the floor: removed at start
+    assert c.execute("SELECT COUNT(*) FROM rf_obs WHERE snr < -30").fetchone()[0] == 0

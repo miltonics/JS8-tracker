@@ -109,7 +109,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.4"
+BUILD_TAG = "js8-tracker-0.9.5"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -3151,11 +3151,13 @@ def api_replies(limit: int = Query(default=30, ge=1, le=200), all: bool = False)
 
 
 @app.get("/api/coverage")
-def api_coverage(days: float = Query(default=7, gt=0, le=3650), band: Optional[str] = None) -> dict:
+def api_coverage(days: float = Query(default=7, gt=0, le=3650), band: Optional[str] = None,
+                 vs_usual: bool = False) -> dict:
     my_call, my_grid = _tx_context()[:2]
     con = db.connect()
     try:
-        d = coverage.coverage(con.cursor(), my_call, my_grid, datetime.now(timezone.utc), days=days, band=band or None)
+        d = coverage.coverage(con.cursor(), my_call, my_grid, datetime.now(timezone.utc), days=days, band=band or None,
+                              vs_usual=vs_usual)
     finally:
         con.close()
     d["sync"] = _coverage_state

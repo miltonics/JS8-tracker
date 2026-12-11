@@ -114,7 +114,9 @@ def test_real_udp_to_localhost(tmp_path):
     port = rx.getsockname()[1]
     b = cot.CotBridge(tmp_path / "cot.json")
     b.set_config({"enabled": True, "target": "custom", "host": "127.0.0.1", "port": port})
-    assert b.tick([cot.report_point(row(), 6)], datetime.now(timezone.utc)) == 1
+    now = datetime.now(timezone.utc)      # real clock here, so the report must be recent by it too
+    fresh = row(timestamp=(now - timedelta(minutes=10)).isoformat())
+    assert b.tick([cot.report_point(fresh, 6)], now) == 1
     data, _ = rx.recvfrom(65535)
     rx.close()
     assert ET.fromstring(data).get("uid") == "JS8-Tracker.WR4ITH.CHECK-IN.1234abcd"

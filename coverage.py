@@ -29,6 +29,13 @@ from parsing import looks_like_callsign
 from spaceweather import _km
 
 REPLY_WINDOW = timedelta(minutes=10)
+MIN_SNR = -30             # JS8 decodes down to about -28 dB; lower values are bad readings
+
+# "vs usual": each station against its own history at this QTH, per band, so
+# its power, antenna and distance cancel out and what is left is propagation
+BASELINE_DAYS = 90
+BASELINE_MIN_N = 10
+BASELINE_MIN_DAYS = 3
 FRAME_GAP_S = 40          # frames of one transmission are one slot apart (6-30 s by speed)
 OVERLAP = timedelta(minutes=3)   # re-read this much on each pass: multi-frame messages straddle passes
 SETTLE_S = 60             # a transmission whose last frame is newer than this may still be going
@@ -63,6 +70,7 @@ KIND_LABEL = {"snr?": "SNR?", "hb": "Heartbeat", "query": "Query", "agn": "AGN?"
 def init_schema(cur) -> None:
     for s in SCHEMA:
         cur.execute(s)
+    cur.execute("DELETE FROM rf_obs WHERE snr < ?", (MIN_SNR,))     # bad readings stored before v0.9.5
 
 
 def _dt(ts: str) -> datetime:
@@ -166,14 +174,14 @@ def ingest(cur, messages: Iterable, my_call: str, now: datetime, commit=None) ->
         if not mm or not looks_like_callsign(mm.group(1)) or mm.group(1) == me:
             continue
         call, body = mm.group(1), mm.group(2).strip()
-        if m.snr is not None:
+        if m.snr is not None and m.snr >= MIN_SNR:
             cur.execute("INSERT OR IGNORE INTO rf_obs (ts, call, dir, band, snr, kind) VALUES (?, ?, 'in', ?, ?, 'msg')",
                         (m.timestamp, call, m.band, int(m.snr)))
         if me and body.startswith(me + " "):
             cur.execute("INSERT OR IGNORE INTO rx_to_me (ts, call, band, snr, text) VALUES (?, ?, ?, ?, ?)",
                         (m.timestamp, call, m.band, m.snr, body))
             rep = _out_report(body, me)
-            if rep:
+            if rep and rep[1] >= MIN_SNR:
                 cur.execute("INSERT OR IGNORE INTO rf_obs (ts, call, dir, band, snr, kind) VALUES (?, ?, 'out', ?, ?, ?)",
                             (m.timestamp, call, m.band, rep[1], rep[0]))
     if last_ts is None:
@@ -264,10 +272,32 @@ def _med(xs: list[int]) -> Optional[float]:
     return round(statistics.median(xs), 1) if xs else None
 
 
+def baselines(cur, calls: Iterable[str], before: str, now: datetime) -> dict:
+    """{(call, band): {median, n, days}} from 'in' readings in the BASELINE_DAYS
+    before `before`, only where there are enough readings on enough days."""
+    calls = list(calls)
+    out: dict = {}
+    start = (datetime.fromisoformat(before) - timedelta(days=BASELINE_DAYS)).isoformat()
+    for i in range(0, len(calls), 500):
+        chunk = calls[i:i + 500]
+        rows = cur.execute(f"""SELECT call, band, snr, substr(ts, 1, 10) FROM rf_obs
+                               WHERE dir = 'in' AND ts >= ? AND ts < ? AND call IN ({','.join('?' * len(chunk))})""",
+                           (start, before, *chunk)).fetchall()
+        acc: dict = {}
+        for call, band, snr, day in rows:
+            a = acc.setdefault((call, band), {"snr": [], "days": set()})
+            a["snr"].append(snr)
+            a["days"].add(day)
+        for key, a in acc.items():
+            if len(a["snr"]) >= BASELINE_MIN_N and len(a["days"]) >= BASELINE_MIN_DAYS:
+                out[key] = {"median": statistics.median(a["snr"]), "n": len(a["snr"]), "days": len(a["days"])}
+    return out
+
+
 def coverage(cur, my_call: str, my_grid: Optional[str], now: datetime, days: float = 7,
-             band: Optional[str] = None) -> dict:
+             band: Optional[str] = None, vs_usual: bool = False) -> dict:
     since = (now - timedelta(days=days)).isoformat()
-    q = "SELECT call, dir, band, snr, ts FROM rf_obs WHERE ts >= ?"
+    q = f"SELECT call, dir, band, snr, ts FROM rf_obs WHERE ts >= ? AND snr >= {MIN_SNR}"
     args: list = [since]
     if band:
         q += " AND band = ?"
@@ -281,8 +311,11 @@ def coverage(cur, my_call: str, my_grid: Optional[str], now: datetime, days: flo
     st: dict[str, dict] = {}
     hours = [{"hour": h, "in": set(), "out": set(), "in_snr": [], "out_snr": []} for h in range(24)]
     for call, d, b, snr, ts in rows:
-        s = st.setdefault(call, {"call": call, "in": [], "out": [], "in_last": None, "out_last": None, "bands": set()})
+        s = st.setdefault(call, {"call": call, "in": [], "out": [], "in_last": None, "out_last": None, "bands": set(),
+                                 "in_by_band": {}})
         s[d].append(snr)
+        if d == "in":
+            s["in_by_band"].setdefault(b, []).append(snr)
         if s[f"{d}_last"] is None or ts > s[f"{d}_last"]:
             s[f"{d}_last"] = ts
         if b:
@@ -291,6 +324,7 @@ def coverage(cur, my_call: str, my_grid: Optional[str], now: datetime, days: flo
         h[d].add(call)
         h[f"{d}_snr"].append(snr)
 
+    base = baselines(cur, [c for c, s in st.items() if s["in"]], since, now) if vs_usual else {}
     stations = []
     for call, s in st.items():
         grid = grids.get(call)
@@ -304,6 +338,16 @@ def coverage(cur, my_call: str, my_grid: Optional[str], now: datetime, days: flo
             "heard_you": {"n": len(s["out"]), "median": _med(s["out"]), "best": max(s["out"]) if s["out"] else None,
                           "last": s["out_last"]},
         })
+        if vs_usual and s["in"]:
+            # each reading against that station's usual on the same band; the median of those
+            deltas, usual = [], []
+            for b, snrs in s["in_by_band"].items():
+                bl = base.get((call, b))
+                if bl:
+                    deltas += [x - bl["median"] for x in snrs]
+                    usual.append({"band": b, **bl})
+            stations[-1]["heard_here"]["vs_usual"] = _med(deltas)
+            stations[-1]["heard_here"]["usual"] = usual
     order = {"two-way": 0, "they hear you": 1, "you hear them": 2}
     stations.sort(key=lambda x: (order[x["status"]], -(x["heard_here"]["n"] + x["heard_you"]["n"])))
 
@@ -330,4 +374,5 @@ def coverage(cur, my_call: str, my_grid: Optional[str], now: datetime, days: flo
                   "in_median": _med(h["in_snr"]), "out_median": _med(h["out_snr"])} for h in hours]
     totals = {k: sum(1 for s in stations if s["status"] == k) for k in order}
     return {"days": days, "band": band, "bands": bands, "stations": stations, "grids": grid_rows,
-            "hours": hour_rows, "totals": totals, "my_grid": my_grid}
+            "hours": hour_rows, "totals": totals, "my_grid": my_grid,
+            "baseline": {"days": BASELINE_DAYS, "min_n": BASELINE_MIN_N, "min_days": BASELINE_MIN_DAYS} if vs_usual else None}
