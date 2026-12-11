@@ -50,6 +50,7 @@ Rule still applies: nothing is transmitted, no frequency changed and nothing pos
 - [x] 22. VOACAP overlay via et-voacap (carried over from item 7) (v0.9.16: map layer + station card path chart; v0.9.17: Prop tab table)
 - [x] 23. One-off net dates (v0.9.18, QSY: "Or once" date instead of weekdays)
 - [x] 24. DOCTYPE: the page runs in standards mode (v0.9.19; checked tab by tab against quirks mode, only a few px of extra height on small-text lines)
+- [x] 25. JS8Call queue safety (v0.9.20): box check before every confirm, no stacking, Auto reply warning, waiting/went-out log, keyed matched by text (after 4 heartbeats queued overnight went out in a burst on 2026-12-11)
 
 ## Still to do on the air
 

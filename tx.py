@@ -209,6 +209,11 @@ class PendingStore:
             raise TxError("this confirmation expired; review the message again")
         return p
 
+    def peek(self, token: str) -> Optional[Pending]:
+        """Look at a token without using it (to check JS8Call before redeeming)."""
+        with self._lock:
+            return self._items.get(token or "")
+
 
 # ---- storage: log and schedules -------------------------------------------------
 
@@ -221,9 +226,16 @@ def init_schema(cur: sqlite3.Cursor) -> None:
             mode TEXT NOT NULL,          -- send | box
             source TEXT NOT NULL,
             result TEXT NOT NULL,        -- sent | error: ...
-            keyed_at TEXT
+            keyed_at TEXT,
+            cleared_at TEXT              -- no longer waiting in JS8Call, never seen going out (Halt)
         )
     """)
+    cols = {r[1] for r in cur.execute("PRAGMA table_info(tx_log)")}
+    if "cleared_at" not in cols:
+        cur.execute("ALTER TABLE tx_log ADD COLUMN cleared_at TEXT")
+        # Sends from before this column: whether they went out is unknown, so none of them waits
+        cur.execute("UPDATE tx_log SET cleared_at = ? WHERE mode = 'send' AND keyed_at IS NULL",
+                    (datetime.now(timezone.utc).isoformat(),))
     cur.execute("""
         CREATE TABLE IF NOT EXISTS tx_schedule (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -246,13 +258,73 @@ def log_tx(cur: sqlite3.Cursor, now: datetime, text: str, mode: str, source: str
     return cur.lastrowid
 
 
-def mark_keyed(cur: sqlite3.Cursor, now: datetime, within: timedelta = timedelta(minutes=3)) -> None:
-    """JS8Call keyed the radio: credit the newest unkeyed 'send' in the last few minutes."""
-    cur.execute("""
-        UPDATE tx_log SET keyed_at = ? WHERE id = (
-            SELECT id FROM tx_log WHERE mode = 'send' AND result = 'sent' AND keyed_at IS NULL
-              AND sent_at >= ? ORDER BY sent_at DESC LIMIT 1)
-    """, (now.isoformat(), (now - within).isoformat()))
+# ---- what JS8Call does with a sent message ------------------------------------------
+# TX.SEND_MESSAGE goes into JS8Call's own queue, not straight on air. JS8Call
+# takes the next message only when its outgoing box is empty and nothing is
+# still being sent, so messages can wait there for hours and then go out in a
+# burst. The tracker can't see that queue: it counts a send as waiting until
+# JS8Call is seen transmitting that text, or the operator says they pressed Halt.
+
+WAIT_WINDOW = timedelta(hours=24)       # older unkeyed sends no longer count as waiting
+CONTINUATION = timedelta(minutes=3)     # later frames of a message that already keyed
+
+
+def _norm(text: Optional[str]) -> str:
+    return " ".join((text or "").upper().split())
+
+
+def keys_by_itself(text: str) -> bool:
+    """JS8Call keys a queued message on its own only for these (or with Auto reply on)."""
+    return any(w in text for w in (" HEARTBEAT ", " HB ", " ACK "))
+
+
+def waiting(cur: sqlite3.Cursor, now: datetime) -> list[dict]:
+    """Sends handed to JS8Call that haven't been seen going out yet, oldest first."""
+    rows = cur.execute("""
+        SELECT id, sent_at, text, source FROM tx_log
+        WHERE mode = 'send' AND result = 'sent' AND keyed_at IS NULL AND cleared_at IS NULL AND sent_at >= ?
+        ORDER BY id""", ((now - WAIT_WINDOW).isoformat(),)).fetchall()
+    return [{"id": r[0], "sent_at": r[1], "text": r[2], "source": r[3]} for r in rows]
+
+
+def clear_waiting(cur: sqlite3.Cursor, now: datetime) -> int:
+    """The operator pressed Halt in JS8Call: nothing of ours waits there any more."""
+    ids = [w["id"] for w in waiting(cur, now)]
+    cur.executemany("UPDATE tx_log SET cleared_at = ? WHERE id = ?", [(now.isoformat(), i) for i in ids])
+    return len(ids)
+
+
+def mark_keyed(cur: sqlite3.Cursor, now: datetime, box_text: Optional[str]) -> Optional[int]:
+    """JS8Call keyed the radio with `box_text` in its outgoing box: credit the oldest
+    waiting send with that text. JS8Call's queue is first in, first out, so waiting
+    sends older than it either went out unseen or were halted: they stop waiting.
+    Returns the credited id, or None when the text isn't ours (an auto reply, an HB ack)."""
+    b = _norm(box_text)
+    if not b:
+        return None
+    recent = cur.execute("SELECT text, keyed_at FROM tx_log WHERE keyed_at >= ? ORDER BY keyed_at DESC LIMIT 1",
+                         ((now - CONTINUATION).isoformat(),)).fetchone()
+    rows = waiting(cur, now)
+    hit = next((r for r in rows if _norm(r["text"]) and _norm(r["text"]) in b), None)
+    if hit is None:
+        return None
+    if recent and _norm(recent[0]) == _norm(hit["text"]) and hit["sent_at"] < recent[1]:
+        return None                      # a later frame of the same text that just keyed
+                                         # (a send handed over after that can't be one)
+    cur.execute("UPDATE tx_log SET keyed_at = ? WHERE id = ?", (now.isoformat(), hit["id"]))
+    cur.executemany("UPDATE tx_log SET cleared_at = ? WHERE id = ?",
+                    [(now.isoformat(), r["id"]) for r in rows if r["id"] < hit["id"]])
+    return hit["id"]
+
+
+def mark_keyed_unread(cur: sqlite3.Cursor, now: datetime, within: timedelta = timedelta(minutes=3)) -> Optional[int]:
+    """Fallback when JS8Call doesn't answer TX.GET_TEXT: credit the oldest waiting
+    send from the last few minutes (the old behaviour, without the text check)."""
+    rows = [r for r in waiting(cur, now) if r["sent_at"] >= (now - within).isoformat()]
+    if not rows:
+        return None
+    cur.execute("UPDATE tx_log SET keyed_at = ? WHERE id = ?", (now.isoformat(), rows[0]["id"]))
+    return rows[0]["id"]
 
 
 def advance_schedule(cur: sqlite3.Cursor, sid: int, now: datetime, sent: bool) -> None:

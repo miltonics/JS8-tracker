@@ -320,6 +320,9 @@ function _txModalButtons(kind) {
   document.getElementById('txm-send').textContent =
     kind === 'net' || kind === 'quiet' ? 'Change now' : kind === 'post' ? 'Store in JS8Call' : 'Transmit now';
   document.getElementById('txm-box').style.display = kind === 'tx' ? '' : 'none';
+  document.getElementById('txm-box').textContent = 'Put in JS8Call box';
+  document.getElementById('txm-halted').style.display = 'none';
+  document.getElementById('txm-js8').innerHTML = '';
 }
 
 // Frequency / speed change confirmation (net switcher)
@@ -374,6 +377,49 @@ function openTxModal(j, scheduleId, label, due) {
   ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = false);
   document.getElementById('tx-modal').classList.add('visible');
   _startTxCountdown();
+  checkJs8ForTx();
+}
+
+// Before transmitting: what's in JS8Call's box, is Auto reply on, and is an
+// earlier send of ours still waiting in JS8Call's queue (then sending is refused).
+async function checkJs8ForTx() {
+  const p = _txPending;
+  const el = document.getElementById('txm-js8');
+  const send = document.getElementById('txm-send'), box = document.getElementById('txm-box');
+  document.getElementById('txm-halted').style.display = 'none';
+  send.textContent = 'Transmit now'; box.textContent = 'Put in JS8Call box';
+  el.innerHTML = 'Checking JS8Call…';
+  send.disabled = box.disabled = true;
+  let c;
+  try {
+    const r = await fetch(`${API}/api/tx/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: p.token, mode: 'send' }) });
+    c = await r.json().catch(() => ({}));
+    if (_txPending !== p) return;
+    if (!r.ok) { el.textContent = typeof c.detail === 'string' ? c.detail : 'Could not check JS8Call.'; return; }
+  } catch (e) { if (_txPending === p) el.textContent = 'Could not reach the tracker.'; return; }
+  p.check = c;
+  const lines = [];
+  if (c.blocked) lines.push(`<span style="color:var(--red)">${escHtml(c.blocked)}</span>`);
+  lines.push(...c.warnings.map(w => `<span style="color:var(--amber)">${escHtml(w)}</span>`));
+  if (!lines.length) lines.push('<span style="color:var(--green)">JS8Call\'s box is empty and nothing of ours is waiting.</span>');
+  el.innerHTML = lines.join('<br>');
+  if (c.blocked) {
+    document.getElementById('txm-halted').style.display = '';
+    return;                                 // both stay disabled: no stacking
+  }
+  send.disabled = box.disabled = false;
+  if (c.box_busy) {
+    send.textContent = 'Send anyway (waits in JS8Call)';
+    box.textContent = 'Replace box text';
+  }
+}
+
+async function txHalted() {
+  if (!confirm('Only after pressing Halt in JS8Call: stop counting the waiting message(s) as queued there?')) return;
+  await fetch(`${API}/api/tx/waiting/clear`, { method: 'POST' }).catch(() => {});
+  fetchTxLog();
+  if (_txPending && !_txPending.kind) checkJs8ForTx();
 }
 
 function closeTxModal(cancelled) {
@@ -393,9 +439,14 @@ async function confirmTx(mode) {
   ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = true);
   try {
     const r = await fetch(`${API}/api/tx/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: _txPending.token, mode }) });
+      body: JSON.stringify({ token: _txPending.token, mode, box_ok: !!(_txPending.check && _txPending.check.box_busy) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
+      if (r.status === 409 && _txPending && !/already used|expired/.test(j.detail || '')) {
+        checkJs8ForTx();                    // JS8Call changed since the check: show it again
+        document.getElementById('txm-err').textContent = typeof j.detail === 'string' ? j.detail : 'Not sent';
+        return;
+      }
       document.getElementById('txm-err').textContent = (typeof j.detail === 'string' ? j.detail : 'Send failed') + ' Cancel and review again.';
       return;
     }
@@ -480,13 +531,21 @@ async function fetchTxLog() {
   if (!el) return;
   let rows;
   try { const r = await fetch(`${API}/api/tx/log?limit=15`); if (!r.ok) return; rows = await r.json(); } catch (e) { return; }
+  let anyWaiting = false;
   el.innerHTML = rows.length ? rows.map(t => {
     const ok = t.result === 'sent';
+    const waiting = ok && t.mode === 'send' && !t.keyed_at && !t.cleared_at && Date.now() - new Date(t.sent_at) < 24 * 3600e3;
+    if (waiting) anyWaiting = true;
     const state = !ok ? `<span style="color:var(--red)">${escHtml(t.result)}</span>`
-      : t.mode === 'box' ? 'put in JS8Call box' : t.mode === 'qsy' ? 'frequency change' : t.mode === 'post' ? 'stored for pickup' : (t.keyed_at ? '<span style="color:var(--green)">keyed</span>' : 'sent to JS8Call');
+      : t.mode === 'box' ? 'put in JS8Call box' : t.mode === 'qsy' ? 'frequency change' : t.mode === 'post' ? 'stored for pickup'
+      : t.keyed_at ? '<span style="color:var(--green)">went out</span>'
+      : waiting ? '<span style="color:var(--amber)" title="JS8Call has it queued and hasn\'t sent it: its box may have text in it. Halt in JS8Call drops it.">waiting in JS8Call</span>'
+      : t.cleared_at ? '<span title="Not seen going out: halted, or JS8Call sent it without the tracker seeing">not seen going out</span>' : 'sent to JS8Call';
     return `<div class="tx-item"><div class="mono">${escHtml(t.text)}</div>
       <div class="tac-meta">${fmtAge(t.sent_at)} · ${state}${t.source !== 'composer' ? ' · ' + escHtml(t.source) : ''}</div></div>`;
   }).join('') : '<div class="tac-meta" style="padding:4px 0;">Nothing yet</div>';
+  const hb = document.getElementById('tx-log-halted');
+  if (hb) hb.style.display = anyWaiting ? '' : 'none';
 }
 
 // ── SNR quick row (Send tab): @GROUP SNR? by default, or a callsign ──

@@ -128,17 +128,38 @@ def test_prepare_then_send_exact_text(client, fake_js8, db_rows):
     assert len(log) == 1 and log[0]["result"] == "sent" and log[0]["keyed_at"] is None
 
 
-def test_box_mode_and_ptt_marks_keyed(client, fake_js8, backend_module):
+def _ptt_and_answer(fake_js8, box_text):
+    """JS8Call keys up; the tracker asks for the box; 'JS8Call' answers with box_text."""
+    ingest._handle_js8call_api_packet({"type": "RIG.PTT", "value": "on", "params": {"PTT": True}})
+    probe = json.loads(fake_js8.recvfrom(65535)[0])
+    assert probe["type"] == "TX.GET_TEXT"
+    ingest._handle_js8call_api_packet({"type": "TX.TEXT", "value": box_text, "params": {"_ID": probe["params"]["_ID"]}})
+
+
+def test_box_mode_and_ptt_marks_keyed_by_text(client, fake_js8, backend_module):
     p = client.post("/api/tx/prepare", json=REPORT).json()
     client.post("/api/tx/send", json={"token": p["token"], "mode": "box"})
     assert json.loads(fake_js8.recvfrom(65535)[0])["type"] == "TX.SET_TEXT"
     p = client.post("/api/tx/prepare", json=REPORT).json()
     client.post("/api/tx/send", json={"token": p["token"], "mode": "send"})
     fake_js8.recvfrom(65535)
-    ingest._handle_js8call_api_packet({"type": "RIG.PTT", "value": "on", "params": {"PTT": True}})
+    _ptt_and_answer(fake_js8, "KQ4BR HEARTBEAT SNR -08")          # JS8Call's own HB ack goes out first
+    log = client.get("/api/tx/log").json()
+    assert log[0]["keyed_at"] is None                                # not ours: still waiting
+    _ptt_and_answer(fake_js8, p["text"])
     log = client.get("/api/tx/log").json()
     assert log[0]["mode"] == "send" and log[0]["keyed_at"] is not None
     assert log[1]["mode"] == "box" and log[1]["keyed_at"] is None
+
+
+def test_ptt_without_box_answer_falls_back(client, fake_js8, backend_module, monkeypatch):
+    monkeypatch.setattr(core, "PTT_PROBE_WAIT", 0.1)
+    p = client.post("/api/tx/prepare", json=REPORT).json()
+    client.post("/api/tx/send", json={"token": p["token"]})
+    fake_js8.recvfrom(65535)
+    ingest._handle_js8call_api_packet({"type": "RIG.PTT", "value": "on", "params": {"PTT": True}})
+    time.sleep(0.4)                                                   # older JS8Call: no TX.TEXT
+    assert client.get("/api/tx/log").json()[0]["keyed_at"] is not None
 
 
 def test_send_without_js8call_fails_and_is_logged(client, backend_module, monkeypatch):

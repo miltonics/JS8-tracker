@@ -45,7 +45,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.19"
+BUILD_TAG = "js8-tracker-0.9.20"
 
 
 # JS8Call UDP JSON API (port 2239) — richer data, no fragmentation, includes grids
@@ -458,7 +458,7 @@ def send_js8call(msg_type: str, value: str, params: Optional[dict] = None) -> No
         raise tx.TxError("JS8Call has not been heard on the API yet: is it running with UDP 2239 reporting on?")
     if time.time() - at > JS8_API_STALE_SECONDS:
         raise tx.TxError(f"nothing from JS8Call for {round(time.time() - at)} s: is it still running?")
-    msg = {"type": msg_type, "value": value, "params": {**(params or {}), "_ID": int(time.time() * 1000)}}
+    msg = {"type": msg_type, "value": value, "params": {"_ID": int(time.time() * 1000), **(params or {})}}
     try:
         _js8_api_sock.sendto(json.dumps(msg).encode("utf-8"), addr)
     except OSError as exc:
@@ -626,6 +626,128 @@ def sync_forms() -> None:
             print(f"[js8-tracker] forms: {n} new", flush=True)
     except Exception as exc:
         print(f"[js8-tracker] forms sync failed: {exc}", flush=True)
+
+
+# ---- JS8Call's outgoing box and queue (read only) ----------------------------------
+# TX.GET_TEXT answers TX.TEXT with the box's text. Asked before every confirm,
+# and on every key-up so the tracker can tell its own message from an auto reply.
+_js8_box: dict = {"text": None, "at": 0.0, "id": None}
+_ptt_probe: dict = {"id": None, "at": 0.0, "answered": False}
+PTT_PROBE_WAIT = 3.0
+
+
+def note_box_text(text: str, msg_id) -> None:
+    """ingest: a TX.TEXT arrived."""
+    with _js8_api_lock:
+        _js8_box.update(text=text or "", at=time.time(), id=msg_id)
+
+
+def read_js8_box(wait: float = 1.0) -> Optional[str]:
+    """The text in JS8Call's outgoing box now, or None if JS8Call doesn't answer."""
+    asked = time.time()
+    send_js8call("TX.GET_TEXT", "")
+    while time.time() - asked < wait:
+        with _js8_api_lock:
+            if _js8_box["at"] >= asked:
+                return _js8_box["text"]
+        time.sleep(0.05)
+    return None
+
+
+def on_ptt(now_ts: float) -> None:
+    """ingest: JS8Call keyed the radio. Ask what's in the box; the answer (or its
+    absence after a few seconds) decides which of our sends just went out."""
+    probe_id = int(now_ts * 1000) % 1_000_000_000
+    with _js8_api_lock:
+        _ptt_probe.update(id=probe_id, at=now_ts, answered=False)
+    try:
+        send_js8call("TX.GET_TEXT", "", {"_ID": probe_id})
+    except tx.TxError:
+        pass
+    t = threading.Timer(PTT_PROBE_WAIT, _ptt_probe_timeout, args=(probe_id,))
+    t.daemon = True
+    t.start()
+
+
+def ptt_probe_answer(text: str, msg_id) -> bool:
+    """ingest: is this TX.TEXT the answer to the key-up probe? Then credit the send."""
+    with _js8_api_lock:
+        mine = _ptt_probe["id"] is not None and str(msg_id) == str(_ptt_probe["id"]) and not _ptt_probe["answered"]
+        if mine:
+            _ptt_probe["answered"] = True
+    if mine:
+        con = db.connect()
+        try:
+            tx.mark_keyed(con.cursor(), datetime.now(timezone.utc), text)
+            con.commit()
+        finally:
+            con.close()
+    return mine
+
+
+def _ptt_probe_timeout(probe_id: int) -> None:
+    with _js8_api_lock:
+        unanswered = _ptt_probe["id"] == probe_id and not _ptt_probe["answered"]
+        if unanswered:
+            _ptt_probe["answered"] = True
+    if unanswered:                       # older JS8Call without TX.GET_TEXT: credit without the text check
+        con = db.connect()
+        try:
+            tx.mark_keyed_unread(con.cursor(), datetime.now(timezone.utc))
+            con.commit()
+        finally:
+            con.close()
+
+
+def tx_check(text: str, mode: str = "send") -> dict:
+    """What JS8Call would do with this message now: read its box (and Auto reply),
+    list our sends still waiting in its queue. Changes nothing in JS8Call."""
+    now = datetime.now(timezone.utc)
+    con = db.connect()
+    try:
+        held = tx.waiting(con.cursor(), now) if mode == "send" else []
+    finally:
+        con.close()
+    out = {"mode": mode, "box": None, "box_read": False, "box_busy": False, "auto_reply": None,
+           "waiting": held, "blocked": None, "warnings": []}
+    if held:
+        first = held[0]
+        out["blocked"] = (f"{len(held)} earlier message{'s are' if len(held) > 1 else ' is'} still waiting in JS8Call "
+                          f"(\"{first['text']}\", handed over {first['sent_at'][11:16]}Z) and hasn't gone out. "
+                          "Wait for it, or press Halt in JS8Call to drop it and then \"I pressed Halt\" here.")
+    try:
+        asked = time.time()
+        send_js8call("TX.GET_TEXT", "")
+        send_js8call("STATION.GET_CONFIG", "")
+    except tx.TxError:
+        return out                       # the send itself will report the link problem
+    while time.time() - asked < 1.2:
+        with _js8_api_lock:
+            box_ok = _js8_box["at"] >= asked
+            cfg_ok = (_js8_api_peer.get("config_at") or 0) >= asked
+        if box_ok and cfg_ok:
+            break
+        time.sleep(0.05)
+    with _js8_api_lock:
+        if _js8_box["at"] >= asked:
+            out.update(box=_js8_box["text"], box_read=True)
+        if (_js8_api_peer.get("config_at") or 0) >= asked:
+            out["auto_reply"] = (_js8_api_peer.get("config") or {}).get("AUTO_REPLY")
+    box = (out["box"] or "").strip()
+    if box:
+        out["box_busy"] = True
+        shown = box if len(box) <= 80 else box[:77] + "..."
+        out["warnings"].append(
+            f"JS8Call's message box isn't empty: \"{shown}\". Putting this in the box replaces that text."
+            if mode == "box" else
+            f"JS8Call's message box isn't empty: \"{shown}\". JS8Call holds this message until that text is "
+            "sent or cleared, then sends it, which may be much later.")
+    if mode == "send" and out["auto_reply"] is False and not tx.keys_by_itself(text):
+        out["warnings"].append("Auto reply is off in JS8Call, so it puts this in its box and waits for you "
+                               "to press Send there; the radio doesn't key by itself.")
+    if not out["box_read"]:
+        out["warnings"].append("JS8Call didn't say what's in its message box; check it's empty before sending.")
+    return out
 
 
 def _read_js8_config(wait: float = 2.0) -> Optional[dict]:

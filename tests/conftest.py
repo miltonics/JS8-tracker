@@ -40,3 +40,19 @@ def db_rows(temp_db):
         finally:
             con.close()
     return run
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_tx_check: use the real JS8Call box/queue check before sends")
+
+
+@pytest.fixture(autouse=True)
+def _clean_tx_check(request, monkeypatch):
+    """Most tests are about what gets sent, not about JS8Call's box: give them an
+    empty box and nothing waiting, without extra packets to the fake JS8Call."""
+    if request.node.get_closest_marker("real_tx_check"):
+        return
+    import core
+    monkeypatch.setattr(core, "tx_check", lambda text, mode="send": {
+        "mode": mode, "box": "", "box_read": True, "box_busy": False, "auto_reply": True,
+        "waiting": [], "blocked": None, "warnings": []})

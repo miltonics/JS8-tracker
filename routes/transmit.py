@@ -40,6 +40,12 @@ class TxPrepareIn(BaseModel):
 class TxSendIn(BaseModel):
     token: str
     mode: Literal["send", "box"] = "send"
+    box_ok: bool = False             # the operator saw that JS8Call's box isn't empty and sends anyway
+
+
+class TxCheckIn(BaseModel):
+    token: str
+    mode: Literal["send", "box"] = "send"
 
 
 class TxScheduleIn(BaseModel):
@@ -151,10 +157,53 @@ def api_tx_prepare(body: TxPrepareIn) -> dict:
     return {"token": token, "expires_at": exp.isoformat(), "source": source, **extra, **core._tx_preview(text)}
 
 
+@router.post("/api/tx/check")
+def api_tx_check(body: TxCheckIn) -> dict:
+    """For the confirm dialog: JS8Call's box, Auto reply, and our sends still
+    waiting in its queue. Reads only; the token stays unused."""
+    pending = core.tx_pending.peek(body.token)
+    if pending is None:
+        raise HTTPException(status_code=409, detail="this confirmation was already used or never existed")
+    return core.tx_check(pending.text, body.mode)
+
+
+@router.post("/api/tx/waiting/clear")
+def api_tx_waiting_clear() -> dict:
+    """The operator pressed Halt in JS8Call: stop counting our sends as waiting there.
+    Changes nothing in JS8Call."""
+    now = datetime.now(timezone.utc)
+    con = db.connect()
+    try:
+        n = tx.clear_waiting(con.cursor(), now)
+        con.commit()
+    finally:
+        con.close()
+    return {"ok": True, "cleared": n}
+
+
+@router.get("/api/tx/waiting")
+def api_tx_waiting() -> dict:
+    con = db.connect()
+    try:
+        return {"waiting": tx.waiting(con.cursor(), datetime.now(timezone.utc))}
+    finally:
+        con.close()
+
+
 @router.post("/api/tx/send")
 def api_tx_send(body: TxSendIn) -> dict:
-    """Redeem a confirm token: send exactly the prepared text to JS8Call."""
+    """Redeem a confirm token: send exactly the prepared text to JS8Call.
+
+    Refused (token kept) while an earlier send still waits in JS8Call's queue,
+    and while JS8Call's box has text unless the operator chose to send anyway."""
     now = datetime.now(timezone.utc)
+    peek = core.tx_pending.peek(body.token)
+    if peek is not None and tx.token_kind(peek.source) == "tx":
+        check = core.tx_check(peek.text, body.mode)
+        if check["blocked"]:
+            raise HTTPException(status_code=409, detail=check["blocked"])
+        if check["box_busy"] and not body.box_ok:
+            raise HTTPException(status_code=409, detail=check["warnings"][0])
     try:
         pending = core.tx_pending.take(body.token, now, kind="tx")
     except tx.TxError as exc:

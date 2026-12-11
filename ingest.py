@@ -270,15 +270,15 @@ def _handle_js8call_api_packet(data: dict) -> None:
                 core.STATUS["current_dial_freq_hz"] = dial
                 core.STATUS["current_band"] = band
 
+    elif ptype == "TX.TEXT":
+        # Box text: the answer to a key-up probe (which of our sends went out), or a read
+        core.note_box_text(value, params.get("_ID"))
+        core.ptt_probe_answer(value, params.get("_ID"))
+
     elif ptype == "RIG.PTT":
         ptt_on = params.get("PTT", False)
         if ptt_on:
-            _con = db.connect()
-            try:
-                tx.mark_keyed(_con.cursor(), datetime.now(timezone.utc))
-                _con.commit()
-            finally:
-                _con.close()
+            core.on_ptt(time.time())
             with core.STATUS_LOCK:
                 selected = core.STATUS.get("_selected_station", "")
             if selected and selected != core.MYCALL:

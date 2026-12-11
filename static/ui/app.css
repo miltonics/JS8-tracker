@@ -314,6 +314,7 @@ html, body {
    rules are made more specific to win. */
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
+.tac-btn:disabled { opacity: 0.35; }
 #map a.leaflet-control, #map .leaflet-control a, #map .leaflet-bar a { cursor: pointer; }
 
 /* SNR quick picks on the Send tab */
