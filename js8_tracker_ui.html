@@ -324,6 +324,23 @@ button:disabled { cursor: not-allowed; }
 .snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
 .snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
 
+/* Net log */
+.nl-start { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0; }
+.nl-go { font-size: 14px; padding: 6px 14px; background: #1e6b3a; color: #fff; border: 1px solid #2ecc71; border-radius: 3px; cursor: pointer; }
+.nl-go:hover { filter: brightness(1.2); }
+.nl-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 4px 0 6px; border-bottom: 1px solid var(--border); }
+.nl-head .g { font-family: var(--mono); font-weight: bold; color: var(--text); font-size: 14px; }
+.nl-live { color: #2ecc71; font-size: 11px; } .nl-live::before { content: '● '; animation: watch-blink 1.6s infinite; }
+.nl-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); margin-top: 4px; }
+.nl-tbl td, .nl-tbl th { padding: 2px 4px; border-bottom: 1px solid rgba(128,128,128,0.12); text-align: left; vertical-align: top; }
+.nl-tbl th { color: var(--text-mute); font-weight: normal; font-size: 11px; }
+.nl-tbl .rep { color: var(--text); word-break: break-word; }
+.nl-tbl .x { cursor: pointer; color: var(--text-mute); user-select: none; }
+.nl-tbl .x:hover { color: #e74c3c; }
+.nl-tbl tr.hand td { font-style: italic; }
+.nl-past { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; font-size: var(--fs-sm); border-bottom: 1px solid rgba(128,128,128,0.12); }
+.nl-past .open { cursor: pointer; color: var(--text); } .nl-past .open:hover { text-decoration: underline; }
+
 /* MCForms */
 .mcf-row { border-bottom: 1px solid rgba(128,128,128,0.15); padding: 4px 0; font-size: var(--fs-sm); }
 .mcf-head { display: flex; gap: 6px; align-items: baseline; cursor: pointer; flex-wrap: wrap; }
@@ -2008,6 +2025,7 @@ table.prop-table td.now { background: var(--bg2); }
       <div class="tac-tab"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
       <div class="tac-tab"        data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
       <div class="tac-tab"        data-tactab="watch"   onclick="switchTacTab('watch')" title="Watchlist: callsigns, groups and keywords, and when they were heard">Watch <span id="watch-badge" class="tac-badge emerg hidden">0</span></div>
+      <div class="tac-tab"        data-tactab="netlog"  onclick="switchTacTab('netlog')" title="Net log: one button, everyone heard on the group is a check-in; export as text">Net log <span id="netlog-badge" class="tac-badge hidden">0</span></div>
       <div class="tac-tab"        data-tactab="forms"   onclick="switchTacTab('forms')" title="MCForms heard on the air (e.g. @SITREP F!104 check-ins), decoded with your local form files">Forms</div>
       <div class="tac-tab"        data-tactab="coverage" onclick="switchTacTab('coverage')" title="Who hears you and who you hear: per station, grid and hour, both directions">Coverage</div>
       <div class="tac-tab"        data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
@@ -2109,6 +2127,9 @@ table.prop-table td.now { background: var(--bg2); }
         <div id="watch-hits"><div class="tac-meta">Nothing yet.</div></div>
         <div class="tac-meta" style="margin-top:6px;">Callsigns match as sender, recipient or anywhere in the text (with or without /P-style suffixes); keywords match whole words. Only live traffic alerts; your own transmissions don't.</div>
       </div>
+    </div>
+    <div class="tac-view" id="tac-view-netlog">
+      <div id="netlog-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
     </div>
     <div class="tac-view" id="tac-view-forms">
       <div class="tac-toolbar" style="flex-wrap:wrap;">
@@ -2808,7 +2829,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.7";
+const UI_VERSION = "0.9.8";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4566,6 +4587,7 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'send') { await fetchSnrRecent(); await fetchReplies(); }
     if (forceAll || _tacTab === 'coverage') await fetchCoverage();
     if (forceAll || _tacTab === 'forms') await fetchForms();
+    await fetchNetLog();
     await fetchWatch();
   } catch (e) {}
 }
@@ -5013,6 +5035,153 @@ async function prepareSnr(kind) {
     openTxModal(j, null);
   } catch (e) { alert('Could not reach the tracker'); }
 }
+
+// ── NET LOG ────────────────────────────────────────────────
+let _netlogView = null;          // id of a past log being viewed, null = the running one / start form
+let _netlogData = null;
+
+async function fetchNetLog(force) {
+  let d;
+  try { const r = await fetch(`${API}/api/netlog`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
+  const badge = document.getElementById('netlog-badge');
+  badge.textContent = d.active ? d.active.count : 0;
+  badge.classList.toggle('hidden', !d.active);
+  if (_tacTab !== 'netlog') return;
+  let view = d.active;
+  if (_netlogView != null && (!d.active || d.active.log.id !== _netlogView)) {
+    try { const r = await fetch(`${API}/api/netlog/${_netlogView}`); view = r.ok ? await r.json() : null; } catch (e) { view = null; }
+    if (!view) _netlogView = null;
+  }
+  _netlogData = view;
+  const ae = document.activeElement, body = document.getElementById('netlog-body');
+  if (!force && ae && body.contains(ae) && ae.tagName === 'INPUT' && ae.type !== 'checkbox' && ae.value) return;   // typing: redraw next time
+  renderNetLog(d, view);
+}
+
+function renderNetLog(d, view) {
+  const body = document.getElementById('netlog-body');
+  // keep what is being typed across the 15 s refresh
+  const keep = {};
+  body.querySelectorAll('input, select').forEach(el => { if (el.id) keep[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
+  const focused = document.activeElement && body.contains(document.activeElement) ? document.activeElement.id : null;
+  let html = '';
+  if (!d.active && _netlogView == null) {
+    const g = keep['nl-group'] || d.plan_group || localStorage.getItem('js8t_netlog_group') || '@GHOSTNET';
+    html += `<div class="nl-start">
+      <input class="tac-input" id="nl-group" value="${escHtml(g)}" style="width:120px;text-transform:uppercase;" title="The net's group: everyone heard on it is a check-in">
+      <select class="tac-input" id="nl-back" title="Start the log now, or earlier if the net already began">
+        <option value="0">from now</option><option value="15">from 15 min ago</option><option value="30">from 30 min ago</option><option value="60">from 1 h ago</option><option value="120">from 2 h ago</option></select>
+      <input class="tac-input" id="nl-title" placeholder="title (optional)" style="flex:1;min-width:120px;">
+      <button class="nl-go" onclick="startNetLog()">▶ Start net log</button></div>
+      <div class="tac-meta">Everyone heard on the group while the log runs is a check-in, with time, grid, SNR and their report. Add stations by hand, strike ones that don't belong, then copy or save it as text. Your own transmissions don't count. Nothing is sent.</div>`;
+  }
+  if (view) html += _netlogTable(view, d.active && view.log.id === d.active.log.id);
+  if (d.logs.length) {
+    html += `<div class="tac-section-hdr" style="margin-top:10px;"><span>Logs</span><span></span></div>` + d.logs.map(l => `
+      <div class="nl-past"><span class="open" onclick="viewNetLog(${l.id})">${escHtml(l.group)}${l.title ? ' · ' + escHtml(l.title) : ''}</span>
+        <span class="tac-meta">${escHtml(_fmtDT(l.started_at))}${l.ended_at ? '–' + escHtml(_fmtDT(l.ended_at).slice(6)) : ' <span class="nl-live">running</span>'}</span>
+        <span style="margin-left:auto;"></span>
+        <span class="tac-meta x" style="cursor:pointer;" title="Delete this log" onclick="deleteNetLog(${l.id})">×</span></div>`).join('');
+  }
+  body.innerHTML = html;
+  Object.entries(keep).forEach(([id, v]) => { const el = document.getElementById(id); if (el) { if (el.type === 'checkbox') el.checked = v; else el.value = v; } });
+  if (focused) { const el = document.getElementById(focused); if (el) el.focus(); }
+}
+
+function _netlogTable(v, live) {
+  const L = v.log;
+  const rows = v.checkins.map((c, i) => `
+    <tr class="${c.source === 'by hand' ? 'hand' : ''}">
+      <td class="tac-meta">${i + 1}</td>
+      <td class="tac-meta" style="white-space:nowrap;">${escHtml(fmtTime(c.first))}</td>
+      <td><span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(c.call)}')">${escHtml(c.as_heard)}</span></td>
+      <td class="tac-meta">${escHtml(c.grid || '')}</td>
+      <td class="tac-meta">${c.snr_best != null ? (c.snr_best > 0 ? '+' : '') + c.snr_best : ''}</td>
+      <td class="rep" title="${escHtml(c.messages.map(m => fmtTime(m.ts) + ' ' + m.text).join('\n'))}">${escHtml(c.report || '')}${c.source === 'by hand' ? ' <span class="tac-meta">(by hand)</span>' : ''}${c.n > 1 ? ` <span class="tac-meta">×${c.n}</span>` : ''}</td>
+      <td class="x" title="${c.source === 'by hand' ? 'Remove' : 'Strike: leave out of the log'}" onclick="markNetLog(${L.id}, '${escHtml(c.call)}', '${c.source === 'by hand' ? 'clear' : 'strike'}')">×</td>
+    </tr>`).join('');
+  const struck = v.struck.length ? `<div class="tac-meta" style="margin-top:4px;">Struck: ${v.struck.map(c =>
+    `<span style="text-decoration:line-through;">${escHtml(c.as_heard)}</span> <span class="x" style="cursor:pointer;" title="Put back" onclick="markNetLog(${L.id}, '${escHtml(c.call)}', 'clear')">↺</span>`).join(' · ')}</div>` : '';
+  const nos = v.no_sender.length ? `<div class="tac-meta" style="margin-top:4px;" title="${escHtml(v.no_sender.map(m => fmtTime(m.ts) + ' ' + m.text).join('\n'))}">${v.no_sender.length} message(s) on ${escHtml(L.group)} without a readable sender (hover). Add them by hand if you know who it was.</div>` : '';
+  return `<div class="nl-head">
+      <span class="g">${escHtml(L.group)}</span>${L.title ? `<span>${escHtml(L.title)}</span>` : ''}
+      <span class="tac-meta">${escHtml(_fmtDT(L.started_at))} – ${L.ended_at ? escHtml(_fmtDT(L.ended_at)) : '<span class="nl-live">running</span>'}</span>
+      <span class="tac-meta"><b style="color:var(--text);">${v.count}</b> check-in${v.count === 1 ? '' : 's'}</span>
+      <span style="margin-left:auto;"></span>
+      ${live ? `<button class="tac-btn" onclick="stopNetLog(${L.id})" title="Close the log (it stays saved)">■ Stop</button>` : `<button class="tac-btn" onclick="viewNetLog(null)">Close</button>`}
+      <button class="tac-btn" id="nl-copy" onclick="exportNetLog(${L.id}, 'copy')">Copy text</button>
+      <button class="tac-btn" id="nl-save" onclick="exportNetLog(${L.id}, 'save')">Save .txt</button>
+      <label class="tac-meta" title="Swap callsigns for STN-1, STN-2… and cut grids to 4 characters"><input type="checkbox" id="nl-anon"> anonymize</label>
+    </div>
+    <table class="nl-tbl"><tr><th>#</th><th>first</th><th>call</th><th>grid</th><th>SNR</th><th>report</th><th></th></tr>${rows ||
+      '<tr><td colspan="7" class="tac-meta">No check-ins yet.</td></tr>'}</table>
+    <div class="nl-start">
+      <input class="tac-input" id="nl-add-call" placeholder="callsign" style="width:90px;text-transform:uppercase;" onkeydown="if(event.key==='Enter')addNetLogHand(${L.id})">
+      <input class="tac-input" id="nl-add-note" placeholder="report / note (optional)" style="flex:1;min-width:120px;" onkeydown="if(event.key==='Enter')addNetLogHand(${L.id})">
+      <button class="tac-btn" onclick="addNetLogHand(${L.id})" title="Add a station heard some other way (voice, relay, a partial decode)">Add by hand</button>
+    </div>${struck}${nos}`;
+}
+
+async function _netlogPost(url, body, method) {
+  try {
+    const r = await fetch(`${API}${url}`, { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : '{}' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : `HTTP ${r.status}`); return false; }
+    return true;
+  } catch (e) { return false; }
+}
+
+async function startNetLog() {
+  const group = document.getElementById('nl-group').value.trim();
+  if (!group) return;
+  if (await _netlogPost('/api/netlog/start', { group, back_min: +document.getElementById('nl-back').value,
+                                               title: document.getElementById('nl-title').value })) {
+    try { localStorage.setItem('js8t_netlog_group', group.toUpperCase().startsWith('@') ? group.toUpperCase() : '@' + group.toUpperCase()); } catch (e) {}
+    ['nl-title'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    _netlogView = null; fetchNetLog(true);
+  }
+}
+
+async function stopNetLog(id) {
+  if (!confirm('Stop the net log? It stays saved under Logs.')) return;
+  if (await _netlogPost(`/api/netlog/${id}/stop`)) { _netlogView = id; fetchNetLog(); }
+}
+
+async function markNetLog(id, call, action) {
+  if (await _netlogPost(`/api/netlog/${id}/mark`, { call, action })) fetchNetLog();
+}
+
+async function addNetLogHand(id) {
+  const c = document.getElementById('nl-add-call'), n = document.getElementById('nl-add-note');
+  if (!c.value.trim()) return;
+  if (await _netlogPost(`/api/netlog/${id}/mark`, { call: c.value, action: 'add', note: n.value })) { c.value = ''; n.value = ''; fetchNetLog(true); }
+}
+
+function viewNetLog(id) { _netlogView = id; fetchNetLog(true); }
+
+async function deleteNetLog(id) {
+  if (!confirm('Delete this net log? This cannot be undone (the decodes themselves stay).')) return;
+  if (await _netlogPost(`/api/netlog/${id}`, null, 'DELETE')) { if (_netlogView === id) _netlogView = null; fetchNetLog(); }
+}
+
+async function exportNetLog(id, action) {
+  const btn = document.getElementById(action === 'copy' ? 'nl-copy' : 'nl-save');
+  const anon = document.getElementById('nl-anon').checked;
+  try {
+    const r = await fetch(`${API}/api/netlog/${id}/export?anonymize=${anon}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const text = await r.text();
+    if (action === 'copy') { await _copyText(text); _flashButton(btn, 'Copied', 'done'); return; }
+    const L = _netlogData && _netlogData.log;
+    const name = `js8-netlog-${(L ? L.group : 'net').replace('@', '')}-${(L ? L.started_at : new Date().toISOString()).slice(0, 16).replace(/[-:]/g, '').replace('T', '-')}Z${anon ? '-anon' : ''}.txt`;
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    _flashButton(btn, 'Saved', 'done');
+  } catch (e) { _flashButton(btn, 'Failed', 'err'); }
+}
+
+setInterval(fetchNetLog, 15000);
 
 // ── MCFORMS (received forms, decoded) ──────────────────────
 let _formDays = 30;

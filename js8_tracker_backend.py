@@ -58,6 +58,7 @@ import coverage
 import hb
 import watch
 import mcforms
+import netlog
 import alltxt
 import geo
 import spaceweather
@@ -111,7 +112,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.7"
+BUILD_TAG = "js8-tracker-0.9.8"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -3097,6 +3098,104 @@ def _coverage_worker() -> None:
         sync_coverage()
         sync_forms()
         time.sleep(COVERAGE_SYNC_S)
+
+
+class NetLogStartIn(BaseModel):
+    group: str
+    back_min: int = 0
+    title: Optional[str] = None
+
+
+class NetLogPatchIn(BaseModel):
+    title: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class NetLogMarkIn(BaseModel):
+    call: str
+    action: Literal["add", "strike", "clear"]
+    note: Optional[str] = None
+
+
+def _netlog_db(fn, commit: bool = False):
+    con = db.connect()
+    try:
+        try:
+            out = fn(con.cursor())
+        except netlog.NetLogError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        if commit:
+            con.commit()
+        return out
+    finally:
+        con.close()
+
+
+def _netlog_one(cur, log_id: int) -> dict:
+    log = netlog.get(cur, log_id)
+    if not log:
+        raise HTTPException(status_code=404, detail="no such net log")
+    return netlog.checkins(cur, log, _tx_context()[0], datetime.now(timezone.utc))
+
+
+@app.get("/api/netlog")
+def api_netlog() -> dict:
+    def run(cur):
+        act = netlog.active(cur)
+        group = None
+        sess = nets.get_session(cur)
+        if sess:
+            r = cur.execute("SELECT group_name FROM net_plans WHERE id = ?", (sess["plan_id"],)).fetchone()
+            group = r[0] if r and r[0] else None
+        return {"active": netlog.checkins(cur, act, _tx_context()[0], datetime.now(timezone.utc)) if act else None,
+                "logs": netlog.listing(cur), "plan_group": group}
+    return _netlog_db(run)
+
+
+@app.get("/api/netlog/{log_id}")
+def api_netlog_get(log_id: int) -> dict:
+    return _netlog_db(lambda cur: _netlog_one(cur, log_id))
+
+
+@app.post("/api/netlog/start")
+def api_netlog_start(body: NetLogStartIn) -> dict:
+    log_id = _netlog_db(lambda cur: netlog.start(cur, body.group, datetime.now(timezone.utc), body.back_min, body.title),
+                        commit=True)
+    return {"ok": True, "id": log_id}
+
+
+@app.post("/api/netlog/{log_id}/stop")
+def api_netlog_stop(log_id: int) -> dict:
+    _netlog_db(lambda cur: netlog.stop(cur, log_id, datetime.now(timezone.utc)), commit=True)
+    return {"ok": True}
+
+
+@app.patch("/api/netlog/{log_id}")
+def api_netlog_patch(log_id: int, body: NetLogPatchIn) -> dict:
+    _netlog_db(lambda cur: netlog.update(cur, log_id, body.title, body.notes), commit=True)
+    return {"ok": True}
+
+
+@app.delete("/api/netlog/{log_id}")
+def api_netlog_delete(log_id: int) -> dict:
+    if not _netlog_db(lambda cur: netlog.delete(cur, log_id), commit=True):
+        raise HTTPException(status_code=404, detail="no such net log")
+    return {"ok": True}
+
+
+@app.post("/api/netlog/{log_id}/mark")
+def api_netlog_mark(log_id: int, body: NetLogMarkIn) -> dict:
+    def run(cur):
+        _netlog_one(cur, log_id)
+        netlog.mark(cur, log_id, body.call, body.action, datetime.now(timezone.utc), body.note)
+    _netlog_db(run, commit=True)
+    return {"ok": True}
+
+
+@app.get("/api/netlog/{log_id}/export", response_class=PlainTextResponse)
+def api_netlog_export(log_id: int, anonymize: bool = Query(default=False)) -> PlainTextResponse:
+    data = _netlog_db(lambda cur: _netlog_one(cur, log_id))
+    return PlainTextResponse(netlog.format_log(data, _tx_context()[0], anonymize))
 
 
 @app.get("/api/forms")

@@ -41,7 +41,7 @@ Rule still applies: nothing is transmitted, no frequency changed and nothing pos
 - [x] 14. Coverage view (v0.9.0, Tactical > Coverage): per grid, band and hour of day, both directions: heard here (decoded SNR) and heard you (SNR reported back, from reply tracking and "SNR +NN" reports); extends the Team tab's two-way / one-way idea to every station. Depends on 13
 - [x] 15. Watchlist and alerts (v0.9.6, Tactical > Watch): named callsigns, groups and keywords (e.g. KJ4MZ, EMERGENCY); flag in the header and Events list, optional sound, quiet by default
 - [x] 16. MCForms / StatRep decoding, receive-only (v0.9.7, Tactical > Forms): read form definitions at runtime from the local js8spotter copy at /home/milton/radio/js8spotter-117/forms/ (MCF*.txt); do not copy or bundle GPL code. First step: look at MCF104.txt
-- [ ] 17. Net logging: one-button check-in log (who, when, report), export as text; reuse the digest export code
+- [x] 17. Net logging (v0.9.8, Tactical > Net log): one-button check-in log (who, when, report), export as text; reuse the digest export code
 - [ ] 18. Local OSM tile cache: save tiles already viewed so the real map works offline; the vector offline map stays the fallback
 - [ ] 19. Health check page: JS8Call connected, decodes arriving, last decode time, rig frequency matches the active net plan
 - [ ] 20. Backup and restore: one command to save and restore the database and station_config.json (database is about 160 MB)
