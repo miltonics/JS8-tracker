@@ -113,7 +113,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.9"
+BUILD_TAG = "js8-tracker-0.9.10"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -2792,14 +2792,79 @@ def api_nets_prepare(body: NetPrepareIn) -> dict:
     ch = nets.changes(target, rig)
     payload = {"action": body.action, "plan_id": plan["id"], "occurrence": body.occurrence,
                "dial_hz": target["dial_hz"], "offset_hz": target.get("offset_hz"), "speed": target.get("speed")}
-    token, exp = tx_pending.add(f"QSY {plan['name']}", now, f"net:{body.action}", payload)
     warnings = []
+    qa = _quiet_for_net(plan, body.action, warnings)
+    if qa:
+        payload["quiet"] = qa
+        ch = ch + [{"what": s["what"], "from": s["from"], "to": s["to"]} for s in qa["steps"]]
+    token, exp = tx_pending.add(f"QSY {plan['name']}", now, f"net:{body.action}", payload)
     if js8call_link()["state"] != "ok":
         warnings.append("JS8Call link is not OK; the change may not arrive.")
     if not ch:
         warnings.append("Already there: nothing would change.")
     return {"kind": "net", "token": token, "expires_at": exp.isoformat(), "title": title, "changes": ch,
+            "quiet": bool(qa),
             "rig": rig, "warnings": warnings, "group_name": plan.get("group_name"), "notes": plan.get("notes")}
+
+
+def _quiet_for_net(plan: dict, action: str, warnings: list) -> Optional[dict]:
+    """Quiet mode steps to add to a net switch (plan has the quiet box) or a Return (quiet is on).
+    None when there is nothing to do; reasons go into warnings."""
+    con = db.connect()
+    try:
+        q = quiet.state(con.cursor())
+    finally:
+        con.close()
+    if action == "switch" and not plan.get("quiet"):
+        return None
+    if action == "return" and not q:
+        return None
+    try:
+        cfg = _read_js8_config(1.5)
+    except tx.TxError:
+        cfg = None
+    if cfg is None:
+        warnings.append("JS8Call did not answer STATION.GET_CONFIG, so quiet mode is left out of this change"
+                        + (" (Restore it from the Net log tab later)." if action == "return" else "."))
+        return None
+    if action == "switch":
+        if q:
+            warnings.append(f"Quiet mode is already on (since {q['since'][11:16]}Z).")
+            return None
+        steps = quiet.plan(cfg, "on")
+        if not steps:
+            warnings.append("Quiet mode: auto reply and HB networking are already off.")
+            return None
+        return {"action": "on", "steps": steps, "config": cfg}
+    # Return: put back what was on (no steps still ends quiet mode)
+    return {"action": "off", "steps": quiet.plan(cfg, "off", q["saved"]), "config": cfg}
+
+
+def _apply_quiet(qp: dict, now: datetime, cur) -> tuple[Optional[str], list, Optional[dict], str]:
+    """Send the quiet-mode steps, read back, save or clear the saved state, log it.
+    Returns (error, missed, config after, description)."""
+    error = None
+    try:
+        for st in qp["steps"]:
+            send_js8call(st["command"], st["value"])
+            time.sleep(0.15)
+        after = _read_js8_config(2.0) if qp["steps"] else qp["config"]
+    except tx.TxError as exc:
+        error, after = str(exc), None
+    missed = quiet.check(after, qp["steps"]) if after is not None else []
+    if after is None and error is None:
+        error = "JS8Call did not confirm the new settings"
+    desc = ("Quiet mode on: " if qp["action"] == "on" else "Quiet mode off: ") + (
+        ", ".join(f"{s['what']} {s['to']}" for s in qp["steps"]) or "nothing to change")
+    tx.log_tx(cur, now, desc, "config", f"quiet:{qp['action']}",
+              "sent" if error is None and not missed else f"error: {error or '; '.join(missed)}")
+    if error is None:
+        if qp["action"] == "on":
+            quiet.enter(cur, qp["config"], now, qp.get("log_id"))
+        elif not missed:
+            quiet.leave(cur)
+    print(f"[js8-tracker] {desc}", flush=True)
+    return error, missed, after, desc
 
 
 class QsyIn(BaseModel):
@@ -2889,6 +2954,11 @@ def api_nets_apply(body: NetApplyIn) -> dict:
         plan = {"id": "manual", "name": "by hand"} if manual else _plan(cur, pl["plan_id"])
         tx.log_tx(cur, now, f"{desc} ({plan['name']})", "qsy", f"net:{plan['id']}",
                   "sent" if error is None else f"error: {error}")
+        quiet_missed = []
+        if error is None and pl.get("quiet"):
+            qerr, quiet_missed, _, _ = _apply_quiet(pl["quiet"], now, cur)
+            if qerr:
+                quiet_missed = [qerr]
         if error is None and manual:
             nets.remember_freq(cur, pl["dial_hz"], now)
         elif error is None:
@@ -2903,7 +2973,7 @@ def api_nets_apply(body: NetApplyIn) -> dict:
     if error:
         raise HTTPException(status_code=502, detail=error)
     print(f"[js8-tracker] {desc} ({plan['name']})", flush=True)
-    return {"ok": True, "rig": _read_rig(2.0)}
+    return {"ok": True, "rig": _read_rig(2.0), "quiet_missed": quiet_missed}
 
 
 @app.post("/api/nets/skip")
@@ -3192,35 +3262,14 @@ def api_quiet_apply(body: QuietApplyIn) -> dict:
     except tx.TxError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     pl = pending.payload or {}
-    error = None
-    try:
-        for st in pl["steps"]:
-            send_js8call(st["command"], st["value"])
-            time.sleep(0.15)
-        after = _read_js8_config(2.0) if pl["steps"] else pl["config"]
-    except tx.TxError as exc:
-        error, after = str(exc), None
-    missed = quiet.check(after, pl["steps"]) if after is not None else []
-    if after is None and error is None:
-        error = "JS8Call did not confirm the new settings"
-    desc = ("Quiet mode on: " if pl["action"] == "on" else "Quiet mode off: ") + (
-        ", ".join(f"{s['what']} {s['to']}" for s in pl["steps"]) or "nothing to change")
     con = db.connect()
     try:
-        cur = con.cursor()
-        tx.log_tx(cur, now, desc, "config", f"quiet:{pl['action']}",
-                  "sent" if error is None and not missed else f"error: {error or '; '.join(missed)}")
-        if error is None:
-            if pl["action"] == "on":
-                quiet.enter(cur, pl["config"], now, pl.get("log_id"))
-            elif not missed:
-                quiet.leave(cur)
+        error, missed, after, _ = _apply_quiet(pl, now, con.cursor())
         con.commit()
     finally:
         con.close()
     if error:
         raise HTTPException(status_code=502, detail=error)
-    print(f"[js8-tracker] {desc}", flush=True)
     return {"ok": not missed, "missed": missed,
             "config": {k: after.get(k) for k, _, _ in quiet.SWITCHES} if after else None}
 

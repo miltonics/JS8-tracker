@@ -57,9 +57,13 @@ def init_schema(cur: sqlite3.Cursor) -> None:
             heartbeat_min INTEGER,         -- NULL = no heartbeat prompts
             notes TEXT,
             enabled INTEGER NOT NULL DEFAULT 1,
+            quiet INTEGER NOT NULL DEFAULT 0,  -- offer quiet mode (auto reply / HB networking off) with the switch
             last_handled_at TEXT           -- start time of the last occurrence switched or skipped
         )
     """)
+    cols = {r[1] for r in cur.execute("PRAGMA table_info(net_plans)")}
+    if "quiet" not in cols:
+        cur.execute("ALTER TABLE net_plans ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS net_session (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -131,6 +135,7 @@ def validate_plan(p: dict) -> dict:
         "heartbeat_min": opt_int("heartbeat_min", 10, 24 * 60, "heartbeat"),
         "notes": (str(p.get("notes") or "").strip() or None),
         "enabled": 1 if p.get("enabled", True) else 0,
+        "quiet": 1 if p.get("quiet") else 0,
     }
 
 

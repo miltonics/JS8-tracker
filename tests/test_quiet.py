@@ -87,3 +87,35 @@ def test_api_old_js8call(backend_module, temp_db, monkeypatch):
     monkeypatch.setattr(backend_module, "_read_js8_config", lambda wait=2.0: None)
     r = TestClient(backend_module.app).post("/api/quiet/prepare", json={"action": "on"})
     assert r.status_code == 503 and "GET_CONFIG" in r.json()["detail"]
+
+
+# ---- net plan hook: quiet with the switch, restore with the Return ----
+
+def test_net_plan_quiet_switch_and_return(backend_module, temp_db, fake_js8, monkeypatch):
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    state, sent = fake_js8
+    monkeypatch.setattr(backend_module, "tx_pending", tx.PendingStore())
+    monkeypatch.setattr(backend_module, "_read_rig", lambda wait=2.0: backend_module.rig_state())
+    with backend_module.STATUS_LOCK:
+        backend_module.STATUS.update(current_dial_freq_hz=14078000, current_offset=1000, current_speed=1)
+    c = TestClient(backend_module.app)
+    plan = {"name": "GhostNet", "group_name": "@GHOSTNET", "dial_hz": 7107000, "quiet": True}
+    pid = c.post("/api/nets/plans", json=plan).json()["id"]
+    assert c.get("/api/nets/plans").json()["plans"][0]["quiet"] == 1
+    p = c.post("/api/nets/prepare", json={"plan_id": pid, "action": "switch"}).json()
+    assert p["quiet"] and [x["what"] for x in p["changes"]] == ["Dial", "HB acknowledgements", "HB networking", "Auto reply"]
+    assert [m for m, _ in sent] == []                                        # prepare sends nothing
+    r = c.post("/api/nets/apply", json={"token": p["token"]}).json()
+    assert r["ok"] and r["quiet_missed"] == []
+    assert [m for m, _ in sent] == ["RIG.SET_FREQ", "STATION.SET_HBACK", "STATION.SET_JS8HB", "STATION.SET_AUTO_REPLY"]
+    assert not any(state.values()) and c.get("/api/quiet").json()["quiet"]
+    p = c.post("/api/nets/prepare", json={"plan_id": pid, "action": "return"}).json()
+    # the stand-in does not move the dial, so only the settings are left to put back
+    assert [x["what"] for x in p["changes"]] == ["Auto reply", "HB networking", "HB acknowledgements"]
+    assert c.post("/api/nets/apply", json={"token": p["token"]}).json()["quiet_missed"] == []
+    assert state == ON and c.get("/api/quiet").json()["quiet"] is None
+    # a plan without the box leaves JS8Call settings alone
+    pid2 = c.post("/api/nets/plans", json={**plan, "name": "Plain", "quiet": False}).json()["id"]
+    p = c.post("/api/nets/prepare", json={"plan_id": pid2, "action": "switch"}).json()
+    assert not p["quiet"] and [x["what"] for x in p["changes"]] == ["Dial"]

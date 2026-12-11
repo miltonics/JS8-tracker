@@ -2212,6 +2212,7 @@ table.prop-table td.now { background: var(--bg2); }
           <div class="tx-row"><label class="tx-lbl">Start UTC</label><input class="tac-input" id="qsy-start" placeholder="HH:MM, blank = by hand" style="width:140px;">
             <label class="tx-lbl">Length min</label><input class="tac-input" id="qsy-duration" type="number" placeholder="stay" style="width:60px;"></div>
           <div class="tx-row"><label class="tx-lbl">Heartbeat</label><input class="tac-input" id="qsy-hb" type="number" placeholder="none" style="width:60px;"> <span class="tac-meta">min (asks each time)</span></div>
+          <div class="tx-row"><label class="tac-meta" title="With the switch, also turn off JS8Call's auto reply, HB networking, HB acknowledgements and heartbeat timer; the Return puts back what was on. Both shown in the confirm first."><input type="checkbox" id="qsy-quiet"> Quiet during the net (auto reply and HB networking off, back on at Return)</label></div>
           <div class="tx-row"><input class="tac-input" id="qsy-notes" placeholder="Notes (optional)" style="flex:1;"></div>
           <div class="tx-row"><button class="tac-btn" onclick="saveNetPlan()">Save net</button><button class="tac-btn" onclick="resetNetForm()">Clear</button></div>
           <div class="tac-meta">When a net starts, this page asks before changing frequency, and asks again at its end to go back. Nothing changes while the page is closed.</div>
@@ -2838,7 +2839,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.9";
+const UI_VERSION = "0.9.10";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4805,7 +4806,7 @@ function openNetModal(j, due) {
   _txPending = { token: j.token, expires_at: j.expires_at, kind: 'net', due };
   _txModalButtons('net');
   document.getElementById('txm-title').textContent = j.title;
-  document.querySelector('#tx-modal .tx-modal-box > .tac-meta').textContent = 'JS8Call will change:';
+  document.querySelector('#tx-modal .tx-modal-box > .tac-meta').textContent = j.quiet ? 'JS8Call will change (frequency and settings; nothing is transmitted):' : 'JS8Call will change:';
   document.getElementById('txm-onair').textContent = j.changes.length
     ? j.changes.map(c => `${c.what.padEnd(7)} ${c.from}  →  ${c.to}`).join('\n') : '(nothing to change)';
   document.getElementById('txm-meta').textContent = [j.group_name, j.notes].filter(Boolean).join(' · ');
@@ -6025,7 +6026,9 @@ async function confirmNet() {
       body: JSON.stringify({ token: _txPending.token }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { document.getElementById('txm-err').textContent = (typeof j.detail === 'string' ? j.detail : 'Change failed') + ' Cancel and try again.'; return; }
+    if (j.quiet_missed && j.quiet_missed.length) alert('Frequency changed, but quiet mode did not fully take: ' + j.quiet_missed.join('; ') + '. Check JS8Call, or use the Net log tab.');
     closeTxModal(false);
+    fetchQuiet(); fetchHb();
     document.getElementById('qsy-rig').textContent = _rigText(j.rig);
     if (j.rig && j.rig.dial_hz) _curDialHz = j.rig.dial_hz;
     document.getElementById('qsy-freq').value = '';
@@ -6058,7 +6061,7 @@ function renderNets() {
           <button class="tac-btn tx-go" onclick="prepareNet(${p.id}, 'switch')">Switch</button>
           <button class="tac-btn" onclick="editNetPlan(${p.id})">Edit</button>
           <button class="tac-btn" onclick="deleteNetPlan(${p.id})">Delete</button></span></div>
-      <div class="tac-meta">${escHtml(sched)}${p.next_start ? ' · next ' + escHtml(new Date(p.next_start).toUTCString().slice(0, 22)) + 'Z' : ''}${p.heartbeat_min ? ' · heartbeat every ' + p.heartbeat_min + ' min' : ''}${p.notes ? ' · ' + escHtml(p.notes) : ''}</div></div>`;
+      <div class="tac-meta">${escHtml(sched)}${p.next_start ? ' · next ' + escHtml(new Date(p.next_start).toUTCString().slice(0, 22)) + 'Z' : ''}${p.heartbeat_min ? ' · heartbeat every ' + p.heartbeat_min + ' min' : ''}${p.quiet ? ' · 🔇 quiet during the net' : ''}${p.notes ? ' · ' + escHtml(p.notes) : ''}</div></div>`;
   }).join('') : '<div class="tac-meta" style="padding:4px 0;">No nets yet. Add one below.</div>';
   const daysEl = document.getElementById('qsy-days');
   if (!daysEl.children.length) {
@@ -6077,6 +6080,7 @@ function resetNetForm() {
   ['qsy-id', 'qsy-name', 'qsy-group', 'qsy-dial', 'qsy-offset', 'qsy-start', 'qsy-duration', 'qsy-hb', 'qsy-notes']
     .forEach(id => document.getElementById(id).value = '');
   document.getElementById('qsy-speed').value = '';
+  document.getElementById('qsy-quiet').checked = false;
   document.querySelectorAll('.qsy-day').forEach(c => c.checked = true);
   document.getElementById('qsy-form-title').textContent = 'Add a net';
 }
@@ -6095,6 +6099,7 @@ function editNetPlan(id) {
   document.getElementById('qsy-duration').value = p.duration_min ?? '';
   document.getElementById('qsy-hb').value = p.heartbeat_min ?? '';
   document.getElementById('qsy-notes').value = p.notes || '';
+  document.getElementById('qsy-quiet').checked = !!p.quiet;
   document.getElementById('qsy-form-title').textContent = `Edit ${p.name}`;
   document.getElementById('qsy-form-wrap').open = true;
 }
@@ -6113,6 +6118,7 @@ async function saveNetPlan() {
     duration_min: document.getElementById('qsy-duration').value,
     heartbeat_min: document.getElementById('qsy-hb').value,
     notes: document.getElementById('qsy-notes').value,
+    quiet: document.getElementById('qsy-quiet').checked,
   };
   const r = await fetch(`${API}/api/nets/plans`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
