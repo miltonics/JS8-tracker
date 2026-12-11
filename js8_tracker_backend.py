@@ -19,7 +19,7 @@ from typing import Optional, Literal
 import requests
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import uvicorn
@@ -60,6 +60,7 @@ import watch
 import mcforms
 import netlog
 import quiet
+import tilecache
 import alltxt
 import geo
 import spaceweather
@@ -113,7 +114,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.10"
+BUILD_TAG = "js8-tracker-0.9.11"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -3175,10 +3176,38 @@ def sync_forms() -> None:
 
 def _coverage_worker() -> None:
     time.sleep(5)
+    last_trim = 0.0
     while True:
         sync_coverage()
         sync_forms()
+        if time.time() - last_trim > 3600:
+            last_trim = time.time()
+            try:
+                n = tilecache.trim()
+                if n:
+                    print(f"[js8-tracker] tile cache: trimmed {n} least used tiles", flush=True)
+            except Exception as exc:
+                print(f"[js8-tracker] tile cache trim failed: {exc}", flush=True)
         time.sleep(COVERAGE_SYNC_S)
+
+
+@app.get("/tiles/{z}/{x}/{y}.png")
+def tile(z: int, x: int, y: int) -> Response:
+    """OSM tile from the local cache, fetched once if missing (only tiles the map shows)."""
+    data = tilecache.get(z, x, y)
+    if data is None:
+        return Response(status_code=404)
+    return Response(content=data, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/api/tiles")
+def api_tiles() -> dict:
+    return tilecache.stats()
+
+
+@app.delete("/api/tiles")
+def api_tiles_clear() -> dict:
+    return {"ok": True, "deleted": tilecache.clear()}
 
 
 def _read_js8_config(wait: float = 2.0) -> Optional[dict]:

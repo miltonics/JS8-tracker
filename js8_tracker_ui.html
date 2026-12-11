@@ -1849,6 +1849,13 @@ table.prop-table td.now { background: var(--bg2); }
     </div>
 
     <div class="settings-row" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
+      <span class="settings-label" title="Map tiles you have viewed are kept on disk so the real map works without internet. Only tiles you look at are saved; zoom around an area while online to keep it.">Map tile cache</span>
+      <div class="settings-control" style="gap:6px;">
+        <span class="tac-meta" id="tiles-stat">…</span>
+        <button class="settings-input" onclick="clearTiles()" style="cursor:pointer;">Clear</button>
+      </div>
+    </div>
+    <div class="settings-row" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
       <span class="settings-label" title="Send located reports to ATAK, WinTAK or iTAK as Cursor-on-Target points">ATAK (CoT) out</span>
       <div class="settings-control">
         <input type="checkbox" id="cot-enabled" onchange="saveCot()">
@@ -2657,8 +2664,10 @@ map.createPane('gridPane');
 map.getPane('gridPane').style.zIndex = 250;
 map.getPane('gridPane').style.pointerEvents = 'none';
 
-const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+// Tiles come through the tracker, which keeps every tile viewed (works offline afterwards)
+const tileLayer = L.tileLayer('/tiles/{z}/{x}/{y}.png', {
   maxZoom: 18,
+  attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
 }).addTo(map);
 
 // Custom attribution (tiny)
@@ -2822,6 +2831,26 @@ let _tileErrors = 0;
 tileLayer.on('tileload', () => { _tileErrors = 0; setOfflineMap(false); });
 tileLayer.on('tileerror', () => { if (++_tileErrors >= 4) setOfflineMap(true); });
 
+// Tile cache size for the settings panel
+async function fetchTiles() {
+  try {
+    const r = await fetch(`${API}/api/tiles`); if (!r.ok) return;
+    const d = await r.json();
+    const mb = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0);
+    const zs = Object.keys(d.by_zoom);
+    document.getElementById('tiles-stat').textContent = `${d.tiles.toLocaleString()} tiles, ${mb(d.bytes)} of ${mb(d.max_bytes)} MB` +
+      (zs.length ? ` · zoom ${zs[0]}–${zs[zs.length - 1]}` : '') + (d.online ? '' : ' · offline now');
+  } catch (e) {}
+}
+
+async function clearTiles() {
+  if (!confirm('Delete every saved map tile? The map then needs internet again until you view the areas again.')) return;
+  try { await fetch(`${API}/api/tiles`, { method: 'DELETE' }); } catch (e) {}
+  fetchTiles();
+}
+fetchTiles();
+setInterval(fetchTiles, 60000);
+
 // ── MAIDENHEAD → LAT/LON ─────────────────────────────────
 function gridToLatLon(grid) {
   if (!grid || grid.length < 4) return null;
@@ -2839,7 +2868,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.10";
+const UI_VERSION = "0.9.11";
 let _replayNow = null;
 
 function _nowMs() {
