@@ -145,13 +145,14 @@ def test_backfill_from_alltxt(tmp_path, cur):
 httpx = pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 from models import ParsedEvent, utc_now  # noqa: E402
+import core
 
 
 def test_api_holding(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    monkeypatch.setattr(backend_module, "MYCALL", "KE8SWO")
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS["my_call"] = "KE8SWO"
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(core, "MYCALL", "KE8SWO")
+    with core.STATUS_LOCK:
+        core.STATUS["my_call"] = "KE8SWO"
     for i, text in enumerate(["WR4ITH: KD9KUA HEARTBEAT SNR +03 MSG ID 725",
                               "K9DGY: N4WDE YES MSG ID 3",
                               "N4WDE: K9DGY QUERY MSG 3 ABC",
@@ -159,7 +160,7 @@ def test_api_holding(backend_module, temp_db, monkeypatch):
                               "W9MPA: KE8SWO YES MSG ID 11"]):
         e = classify_line(text)
         e.id, e.timestamp = f"h{i}", utc_now()
-        backend_module.store_event(e)
+        core.store_event(e)
     client = TestClient(backend_module.app)
     client.post("/api/team", json={"callsign": "KD9KUA"})
 

@@ -13,6 +13,7 @@ from tactical_parser import extract_tactical, parse_js8t_report
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
 
 
 # ---- geo --------------------------------------------------------------------
@@ -110,12 +111,12 @@ def ev(n, raw, src, minutes=0, band="40m", group="@TEAM", grid_in_text=None):
 
 @pytest.fixture
 def client(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
     return TestClient(backend_module.app)
 
 
 def test_reports_stored_with_location(client, backend_module, db_rows):
-    store = backend_module.store_event
+    store = core.store_event
     store(ev(1, "WR4ITH: @TEAM #SPOT S:2 A:DIGGING L:EN82LK T:101500Z", "WR4ITH", minutes=5))
     store(ev(2, "K9DGY: @TEAM #POSREP L:42.3,-83.0 S:MOVING", "K9DGY", minutes=4, band="20m"))
     store(ev(3, "N7RBP: @TEAM #SITREP S:GREEN N:ALL OK", "N7RBP", minutes=3))         # no location
@@ -138,7 +139,7 @@ def test_reports_stored_with_location(client, backend_module, db_rows):
 
 
 def test_jam_without_location_uses_sender_grid(client, backend_module, db_rows):
-    store = backend_module.store_event
+    store = core.store_event
     store(ev(1, "WR4ITH: @TEAM HEARTBEAT EM73", "WR4ITH", grid_in_text="EM73"))
     con = sqlite3.connect(db_module.DB_PATH)
     con.execute("UPDATE stations SET best_grid = 'EM73' WHERE callsign = 'WR4ITH'")

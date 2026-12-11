@@ -5,6 +5,10 @@ import tempfile
 import unittest
 
 from tactical_parser import extract_tactical
+import core
+import parsing
+from routes import stations
+from routes import tactical
 
 
 class TestTacticalParser(unittest.TestCase):
@@ -150,7 +154,7 @@ class TestTacticalBackendPipeline(unittest.TestCase):
 
     def test_builtin_selfcheck_and_tactical_routes(self):
         # Verify new tactical routes are registered on FastAPI app
-        route_paths = {r.path for r in backend.app.routes}
+        route_paths = set(backend.app.openapi()["paths"])   # routers are included lazily
         for expected in (
             "/api/tactical/digest",
             "/api/tactical/inbox",
@@ -169,18 +173,18 @@ class TestTacticalBackendPipeline(unittest.TestCase):
             "N1EMG: @ALLCALL EMERGENCY NEED:MEDICAL GRID EM73",
         ]
         for line in samples:
-            ev = backend.classify_line(line)
+            ev = parsing.classify_line(line)
             self.assertIsNotNone(ev)
             ev.band = "40m"
-            backend.store_event(ev)
+            core.store_event(ev)
 
         # Events endpoint exposes tactical_type and priority
-        events = backend.api_events(limit=20, confidence=None, minutes=60, types=None, band="40m")
+        events = stations.api_events(limit=20, confidence=None, minutes=60, types=None, band="40m")
         self.assertTrue(any(e.tactical_type == "CHECK-IN" for e in events))
         self.assertTrue(any(e.priority == "emergency" for e in events))
 
         # Digest check
-        dig = backend.api_tactical_digest(minutes=60, band="40m")
+        dig = tactical.api_tactical_digest(minutes=60, band="40m")
         self.assertEqual(dig["summary"]["emergency_count"], 1)
         self.assertEqual(dig["summary"]["report_count"], 2)
         self.assertEqual(dig["summary"]["bulletin_count"], 1)
@@ -190,29 +194,29 @@ class TestTacticalBackendPipeline(unittest.TestCase):
         self.assertEqual(dig["mailbox_summary"][0]["pending_count"], 1)
 
         # Query MSGS updates pending status to queried
-        q_ev = backend.classify_line("W4CAT: KE8SWO QUERY MSGS?")
+        q_ev = parsing.classify_line("W4CAT: KE8SWO QUERY MSGS?")
         q_ev.band = "40m"
-        backend.store_event(q_ev)
+        core.store_event(q_ev)
 
-        inb = backend.api_tactical_inbox(minutes=60, band=None, kind="mail", call=None, limit=50)
+        inb = tactical.api_tactical_inbox(minutes=60, band=None, kind="mail", call=None, limit=50)
         self.assertEqual(inb["mailbox_summary"][0]["pending_count"], 0)
         self.assertEqual(inb["items"][0]["status"], "queried")
         self.assertEqual(inb["items"][0]["relay_call"], "KE8SWO")
 
         # Reports endpoint
-        reps = backend.api_tactical_reports(minutes=60, band=None, report_type="SITREP", limit=50)
+        reps = tactical.api_tactical_reports(minutes=60, band=None, report_type="SITREP", limit=50)
         self.assertEqual(len(reps["items"]), 1)
         self.assertEqual(reps["items"][0]["fields"]["PWR"], "GEN")
 
         # Net switcher + pin + NCS config
-        pin_res = backend.api_tactical_net_update(
+        pin_res = tactical.api_tactical_net_update(
             "ghostnet",
-            backend.NetConfigUpdate(pinned=True, net_control="K4ABC", notes="Primary 40m net"),
+            tactical.NetConfigUpdate(pinned=True, net_control="K4ABC", notes="Primary 40m net"),
         )
         self.assertEqual(pin_res["name"], "@GHOSTNET")
         self.assertTrue(pin_res["pinned"])
 
-        nets = backend.api_tactical_nets(minutes=60, band=None)
+        nets = tactical.api_tactical_nets(minutes=60, band=None)
         ghost = next(n for n in nets if n["name"] == "@GHOSTNET")
         self.assertTrue(ghost["pinned"])
         self.assertEqual(ghost["net_control"], "K4ABC")
@@ -223,7 +227,7 @@ class TestTacticalBackendPipeline(unittest.TestCase):
         self.assertTrue(any(h["call"] == "W4CAT" for h in k4abc["heard_by"]))
 
         # Pruning runs cleanly
-        deleted = backend.prune_db()
+        deleted = db.prune_db()
         self.assertEqual(deleted, 0)
 
 

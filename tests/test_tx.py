@@ -17,6 +17,8 @@ from tactical_parser import parse_js8t_report
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
+import ingest
 
 NOW = datetime(2026, 12, 10, 15, 30, tzinfo=timezone.utc)
 
@@ -83,8 +85,8 @@ def fake_js8(backend_module, monkeypatch):
     js8 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     js8.bind(("127.0.0.1", 0))
     js8.settimeout(2)
-    monkeypatch.setattr(backend_module, "_js8_api_sock", ours)
-    monkeypatch.setattr(backend_module, "_js8_api_peer", {"addr": js8.getsockname(), "at": time.time()})
+    monkeypatch.setattr(core, "_js8_api_sock", ours)
+    monkeypatch.setattr(core, "_js8_api_peer", {"addr": js8.getsockname(), "at": time.time()})
     yield js8
     ours.close()
     js8.close()
@@ -92,12 +94,12 @@ def fake_js8(backend_module, monkeypatch):
 
 @pytest.fixture
 def client(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    monkeypatch.setattr(backend_module, "tx_pending", tx.PendingStore())
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS["my_call"] = "KE8SWO"
-        backend_module.STATUS["my_grid"] = "EN82lk"
-        backend_module.STATUS["current_band"] = "40m"
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(core, "tx_pending", tx.PendingStore())
+    with core.STATUS_LOCK:
+        core.STATUS["my_call"] = "KE8SWO"
+        core.STATUS["my_grid"] = "EN82lk"
+        core.STATUS["current_band"] = "40m"
     return TestClient(backend_module.app)
 
 
@@ -133,14 +135,14 @@ def test_box_mode_and_ptt_marks_keyed(client, fake_js8, backend_module):
     p = client.post("/api/tx/prepare", json=REPORT).json()
     client.post("/api/tx/send", json={"token": p["token"], "mode": "send"})
     fake_js8.recvfrom(65535)
-    backend_module._handle_js8call_api_packet({"type": "RIG.PTT", "value": "on", "params": {"PTT": True}})
+    ingest._handle_js8call_api_packet({"type": "RIG.PTT", "value": "on", "params": {"PTT": True}})
     log = client.get("/api/tx/log").json()
     assert log[0]["mode"] == "send" and log[0]["keyed_at"] is not None
     assert log[1]["mode"] == "box" and log[1]["keyed_at"] is None
 
 
 def test_send_without_js8call_fails_and_is_logged(client, backend_module, monkeypatch):
-    monkeypatch.setattr(backend_module, "_js8_api_peer", {"addr": None, "at": None})
+    monkeypatch.setattr(core, "_js8_api_peer", {"addr": None, "at": None})
     p = client.post("/api/tx/prepare", json=REPORT).json()
     assert p["link"]["state"] == "never"
     r = client.post("/api/tx/send", json={"token": p["token"]})
@@ -149,7 +151,7 @@ def test_send_without_js8call_fails_and_is_logged(client, backend_module, monkey
 
 
 def test_stale_link_refuses(client, fake_js8, backend_module, monkeypatch):
-    monkeypatch.setattr(backend_module, "_js8_api_peer",
+    monkeypatch.setattr(core, "_js8_api_peer",
                         {"addr": fake_js8.getsockname(), "at": time.time() - 600})
     p = client.post("/api/tx/prepare", json=REPORT).json()
     assert client.post("/api/tx/send", json={"token": p["token"]}).status_code == 502
@@ -199,7 +201,7 @@ def test_link_probe(client, fake_js8, backend_module):
         data, addr = fake_js8.recvfrom(65535)
         assert json.loads(data)["type"] == "STATION.GET_CALLSIGN"
         time.sleep(0.1)
-        backend_module._handle_js8call_api_packet({"type": "STATION.CALLSIGN", "value": "KE8SWO", "params": {}})
+        ingest._handle_js8call_api_packet({"type": "STATION.CALLSIGN", "value": "KE8SWO", "params": {}})
     t = threading.Thread(target=answer)
     t.start()
     r = client.post("/api/tx/link-test").json()
@@ -208,7 +210,7 @@ def test_link_probe(client, fake_js8, backend_module):
 
 
 def test_link_probe_without_js8call(client, backend_module, monkeypatch):
-    monkeypatch.setattr(backend_module, "_js8_api_peer", {"addr": None, "at": None})
+    monkeypatch.setattr(core, "_js8_api_peer", {"addr": None, "at": None})
     assert client.post("/api/tx/link-test").json()["ok"] is False
 
 
@@ -216,7 +218,7 @@ def test_link_probe_without_js8call(client, backend_module, monkeypatch):
 
 def _ev(backend_module, n, raw, src, minutes, missing="", offset=None, band="40m"):
     from models import ParsedEvent
-    backend_module.store_event(ParsedEvent(
+    core.store_event(ParsedEvent(
         id=f"a{n}", timestamp=(datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(),
         raw_text=raw, event_type="directed_message", source_station=src, target_station=None, group_name=None,
         snr=None, hearing_layer="direct", confidence="high", grid_in_text=None, parser_note=None, band=band,
@@ -261,7 +263,7 @@ def test_format_snr():
 def test_snr_ask_and_tell(client, fake_js8, backend_module):
     _ev(backend_module, 1, "WR4ITH: @HB HEARTBEAT EN82", "WR4ITH", 50)
     _ev(backend_module, 2, "WR4ITH: KE8SWO HELLO", "WR4ITH", 3)
-    with backend_module.db.connect() as con:          # latest decode decides the SNR
+    with core.db.connect() as con:          # latest decode decides the SNR
         con.execute("UPDATE events SET rx_snr = -7 WHERE id = 'a1'")
         con.execute("UPDATE events SET rx_snr = 4 WHERE id = 'a2'")
     p = client.post("/api/tx/prepare", json={"to": "wr4ith", "snr": "tell"}).json()

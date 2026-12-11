@@ -147,7 +147,7 @@ pip install -r requirements.txt
 
 ## Step 6 — Configure your callsign
 
-Open `js8_tracker_backend.py` in any text editor. Near the top:
+Either set it in the web page (⚙ Settings → Station), or open `core.py` in any text editor. Near the top:
 
 ```python
 MYCALL = "KE8SWO"
@@ -355,8 +355,21 @@ GridTracker or another listener is running. Find it:
 
 ```
 JS8-tracker/
-├── js8_tracker_backend.py   # Python backend — edit MYCALL here
-├── js8_tracker_ui.html      # Browser UI — served at http://127.0.0.1:5000
+├── js8_tracker_backend.py   # Start here: python3 js8_tracker_backend.py
+├── core.py                  # Shared state and services — edit MYCALL here
+├── ingest.py                # JS8Call API (2239) and decode stream (2237) listeners
+├── workers.py               # Background threads (lookups, pruning, coverage, CoT, solar)
+├── routes/                  # HTTP API, one module per area
+│   ├── stations.py          #   status, events, stations, groups, replay, relays, team
+│   ├── tactical.py          #   digest, inbox, reports, nets, held, forms, watch
+│   ├── transmit.py          #   transmit (confirmed), mail, heartbeat
+│   ├── rig.py               #   net switcher, QSY, quiet mode, net log
+│   └── system.py            #   CoT, propagation, coverage, health, backups, tiles, config, UI
+├── js8_tracker_ui.html      # Browser UI page — served at http://127.0.0.1:5000
+├── static/ui/app.css        # UI styles
+├── static/ui/js/            # UI scripts, loaded in number order (01-core.js … 10-main.js)
+├── *.py                     # Feature modules (db, parsing, tx, nets, netlog, quiet, watch, …)
+├── tests/                   # pytest suite: venv/bin/python -m pytest -q
 ├── setup_fcc_db.py          # One-time FCC offline database setup
 ├── setup_canada_db.py       # Optional Canadian offline database setup
 ├── requirements.txt         # Python dependencies
@@ -388,7 +401,7 @@ View logs: `journalctl --user -u js8tracker -f`
 
 ## Configuration
 
-All tunable constants are near the top of `js8_tracker_backend.py`:
+Tunable constants are near the top of `core.py` (pruning windows are in `db.py`):
 
 | Setting | Default | Description |
 |---|---|---|

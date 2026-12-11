@@ -100,6 +100,7 @@ def test_anonymizer_off_is_identity():
 
 httpx = pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
 
 
 def _event(raw, src, missing=""):
@@ -110,8 +111,8 @@ def _event(raw, src, missing=""):
 
 
 def test_export_endpoint(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    backend_module.store_event(_event("K9DGY: KE5LYN HEARTBEAT SNR +04", "K9DGY"))
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    core.store_event(_event("K9DGY: KE5LYN HEARTBEAT SNR +04", "K9DGY"))
     client = TestClient(backend_module.app)
 
     r = client.get("/api/tactical/digest/export?minutes=60&scope=full")

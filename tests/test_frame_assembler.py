@@ -7,6 +7,8 @@ copied from JS8Call's ALL.TXT. BITS: 1 = first frame, 0 = middle, 2 = last.
 import pytest
 
 from parsing import FrameAssembler
+import core
+import ingest
 
 GHOSTNET = [
     (1, "K9DGY: "),
@@ -120,14 +122,14 @@ def activity(bits, text, utc_s, offset=1193):
 
 @pytest.fixture
 def fresh_assembler(backend_module, monkeypatch):
-    monkeypatch.setattr(backend_module, "_frame_assembler", backend_module.FrameAssembler())
-    monkeypatch.setattr(backend_module, "_assembler_last_frame_at", 0.0)
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(ingest, "_frame_assembler", ingest.FrameAssembler())
+    monkeypatch.setattr(ingest, "_assembler_last_frame_at", 0.0)
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
 
 
 def test_backend_stores_one_event_with_sender(backend_module, temp_db, db_rows, fresh_assembler):
     for i, (bits, text) in enumerate(GHOSTNET):
-        backend_module._handle_js8call_api_packet(activity(bits, text, 1_796_910_000 + i * 15))
+        ingest._handle_js8call_api_packet(activity(bits, text, 1_796_910_000 + i * 15))
     rows = db_rows("SELECT raw_text, source_station, group_name, missing_parts, band FROM events")
     assert len(rows) == 1
     assert rows[0]["raw_text"] == WHOLE
@@ -138,7 +140,7 @@ def test_backend_stores_one_event_with_sender(backend_module, temp_db, db_rows, 
 
 def test_backend_partial_has_no_guessed_sender(backend_module, temp_db, db_rows, fresh_assembler):
     for i, (bits, text) in enumerate(GHOSTNET[2:]):
-        backend_module._handle_js8call_api_packet(activity(bits, text, 1_796_910_000 + i * 15))
+        ingest._handle_js8call_api_packet(activity(bits, text, 1_796_910_000 + i * 15))
     rows = db_rows("SELECT source_station, target_station, missing_parts, parser_note, confidence FROM events")
     assert len(rows) == 1
     assert rows[0]["missing_parts"] == "start"
@@ -148,15 +150,15 @@ def test_backend_partial_has_no_guessed_sender(backend_module, temp_db, db_rows,
 
 
 def test_backend_directed_skipped_while_frames_flow(backend_module, temp_db, db_rows, fresh_assembler):
-    backend_module._handle_js8call_api_packet(activity(3, "KF5YWQ: K5AHS HEARTBEAT SNR +04 ", 1_796_910_000))
-    backend_module._handle_js8call_api_packet({
+    ingest._handle_js8call_api_packet(activity(3, "KF5YWQ: K5AHS HEARTBEAT SNR +04 ", 1_796_910_000))
+    ingest._handle_js8call_api_packet({
         "type": "RX.DIRECTED", "value": "K5AHS HEARTBEAT SNR +04 ♢ ",
         "params": {"FROM": "KF5YWQ", "TO": "K5AHS", "GRID": "", "DIAL": 7107000, "OFFSET": 943}})
     assert len(db_rows("SELECT id FROM events")) == 1
 
 
 def test_backend_directed_without_frames_keeps_sender(backend_module, temp_db, db_rows, fresh_assembler):
-    backend_module._handle_js8call_api_packet({
+    ingest._handle_js8call_api_packet({
         "type": "RX.DIRECTED", "value": "K5AHS HEARTBEAT SNR +04 ♢ ",
         "params": {"FROM": "KF5YWQ", "TO": "K5AHS", "GRID": "", "DIAL": 7107000, "OFFSET": 943}})
     rows = db_rows("SELECT source_station, missing_parts FROM events")

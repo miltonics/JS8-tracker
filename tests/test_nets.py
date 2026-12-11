@@ -14,6 +14,7 @@ import tx
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
 
 # Thursday 10 Dec 2026, 18:10 UTC
 NOW = datetime(2026, 12, 10, 18, 10, tzinfo=timezone.utc)
@@ -95,8 +96,8 @@ def fake_js8(backend_module, monkeypatch):
     js8 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     js8.bind(("127.0.0.1", 0))
     js8.settimeout(0.5)
-    monkeypatch.setattr(backend_module, "_js8_api_sock", ours)
-    monkeypatch.setattr(backend_module, "_js8_api_peer", {"addr": js8.getsockname(), "at": time.time()})
+    monkeypatch.setattr(core, "_js8_api_sock", ours)
+    monkeypatch.setattr(core, "_js8_api_peer", {"addr": js8.getsockname(), "at": time.time()})
 
     class Fake:
         def received(self):
@@ -113,11 +114,11 @@ def fake_js8(backend_module, monkeypatch):
 
 @pytest.fixture
 def client(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    monkeypatch.setattr(backend_module, "tx_pending", tx.PendingStore())
-    monkeypatch.setattr(backend_module, "_read_rig", lambda wait=2.0: backend_module.rig_state())
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS.update(current_dial_freq_hz=14078000, current_offset=1000, current_speed=1,
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(core, "tx_pending", tx.PendingStore())
+    monkeypatch.setattr(core, "_read_rig", lambda wait=2.0: core.rig_state())
+    with core.STATUS_LOCK:
+        core.STATUS.update(current_dial_freq_hz=14078000, current_offset=1000, current_speed=1,
                                      my_grid="EN82lk", my_call="KE8SWO")
     return TestClient(backend_module.app)
 
@@ -153,8 +154,8 @@ def test_switch_then_return(client, fake_js8, backend_module):
     assert s["plan_id"] == pid and s["prev_dial_hz"] == 14078000
     assert client.get("/api/tx/log").json()[0]["mode"] == "qsy"
 
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS.update(current_dial_freq_hz=7078000, current_offset=1500, current_speed=0)
+    with core.STATUS_LOCK:
+        core.STATUS.update(current_dial_freq_hz=7078000, current_offset=1500, current_speed=0)
     r = client.post("/api/nets/prepare", json={"plan_id": pid, "action": "return"}).json()
     assert r["changes"][0]["to"] == "14.078 MHz (20m)"
     client.post("/api/nets/apply", json={"token": r["token"]})
@@ -183,7 +184,7 @@ def test_scheduled_due_skip_and_heartbeat(client, fake_js8):
 
 
 def test_apply_without_js8call(client, backend_module, monkeypatch):
-    monkeypatch.setattr(backend_module, "_js8_api_peer", {"addr": None, "at": None})
+    monkeypatch.setattr(core, "_js8_api_peer", {"addr": None, "at": None})
     pid = _add(client)
     p = client.post("/api/nets/prepare", json={"plan_id": pid, "action": "switch"}).json()
     assert any("link" in w for w in p["warnings"])
@@ -206,8 +207,8 @@ def test_parse_freq():
 
 
 def test_manual_qsy_confirm_apply_and_remember(client, fake_js8, backend_module):
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS.update(current_dial_freq_hz=7_107_000, current_offset=2203, current_speed=0)
+    with core.STATUS_LOCK:
+        core.STATUS.update(current_dial_freq_hz=7_107_000, current_offset=2203, current_speed=0)
     p = client.post("/api/rig/prepare-qsy", json={"freq": "7.108"}).json()
     assert p["kind"] == "net" and p["title"] == "Change frequency to 7.108 MHz (40m)?"
     assert [c["what"] for c in p["changes"]] == ["Dial"]            # offset and speed stay

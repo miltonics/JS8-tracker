@@ -1,4 +1,6 @@
 """Events written through store_event land in the right tables."""
+import core
+import parsing
 
 SAMPLES = [
     "KM4JRD: KC1WDO HEARTBEAT SNR +10",
@@ -12,9 +14,9 @@ SAMPLES = [
 
 def _store_all(backend, lines):
     for line in lines:
-        ev = backend.classify_line(line)
+        ev = parsing.classify_line(line)
         if ev:
-            backend.store_event(ev)
+            core.store_event(ev)
 
 
 def test_stations_and_connections_created(backend_module, temp_db, db_rows):

@@ -46,7 +46,7 @@ Rule still applies: nothing is transmitted, no frequency changed and nothing pos
 - [x] 18. Local OSM tile cache (v0.9.11): save tiles already viewed so the real map works offline; the vector offline map stays the fallback
 - [x] 19. Health check page (v0.9.13, My station > Health): JS8Call connected, decodes arriving, last decode time, rig frequency matches the active net plan
 - [x] 20. Backup and restore (v0.9.14, ./js8t-backup): one command to save and restore the database and station_config.json (database is about 160 MB)
-- [ ] 21. Code split: UI into separate JS and CSS files, backend ingest and API into separate modules, keeping all tests passing
+- [x] 21. Code split: UI into separate JS and CSS files, backend ingest and API into separate modules, keeping all tests passing (v0.9.15)
 - [ ] 22. VOACAP overlay via et-voacap (carried over from item 7)
 
 ## Still to do on the air

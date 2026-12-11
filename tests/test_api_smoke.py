@@ -1,9 +1,14 @@
 """Every read-only API route answers (200) against a fresh database."""
+import re
 
 import pytest
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
+import db
+import parsing
+from conftest import ROOT  # noqa: E402
 
 SAMPLES = [
     "KM4JRD: KC1WDO HEARTBEAT SNR +10",
@@ -30,11 +35,11 @@ GET_ROUTES = [
 @pytest.fixture
 def client(backend_module, temp_db, monkeypatch):
     # Never touch the network from a test
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda c: None)
+    monkeypatch.setattr(core, "enqueue_lookup", lambda c: None)
     for line in SAMPLES:
-        ev = backend_module.classify_line(line)
+        ev = parsing.classify_line(line)
         if ev:
-            backend_module.store_event(ev)
+            core.store_event(ev)
     return TestClient(backend_module.app)
 
 
@@ -48,7 +53,7 @@ def test_status_counts_stored_events(client):
 
 
 def test_prune_runs_on_fresh_database(backend_module, temp_db):
-    assert backend_module.prune_db() == 0
+    assert db.prune_db() == 0
 
 
 STATIC_FILES = [
@@ -78,8 +83,35 @@ def test_offline_basemap_is_valid_geojson(client):
     assert {"land", "borders", "states"} <= names
 
 
-def test_ui_has_offline_map_and_grid_code(client):
+UI_ASSET_RE = re.compile(r'(?:src|href)="(/static/ui/[^"?]+)(?:\?v=([^"]+))?"')
+
+
+def ui_source(client) -> str:
+    """The page plus every UI CSS/JS file it links, as the browser loads them."""
     html = client.get("/").text
+    parts = [html]
+    for path, _v in UI_ASSET_RE.findall(html):
+        r = client.get(path)
+        assert r.status_code == 200, path
+        parts.append(r.text)
+    return "\n".join(parts)
+
+
+def test_ui_assets_are_linked_with_current_version(client):
+    html = client.get("/").text
+    assets = UI_ASSET_RE.findall(html)
+    paths = [p for p, _ in assets]
+    assert "/static/ui/app.css" in paths
+    js = [p for p in paths if p.endswith(".js")]
+    assert js == sorted(js) and len(js) >= 2           # classic scripts, number order
+    on_disk = sorted("/static/ui/js/" + f.name for f in (ROOT / "static" / "ui" / "js").glob("*.js"))
+    assert js == on_disk                                # every file is linked, none missing
+    version = re.search(r'const UI_VERSION = "([^"]+)"', ui_source(client)).group(1)
+    assert {v for _, v in assets} == {version}         # ?v= cache-buster matches UI_VERSION
+
+
+def test_ui_has_offline_map_and_grid_code(client):
+    html = ui_source(client)
     assert "/static/data/basemap.json" in html
     assert "function mhEncode" in html
     assert 'id="s-grid"' in html

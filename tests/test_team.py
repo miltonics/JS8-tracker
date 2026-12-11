@@ -8,6 +8,8 @@ from models import ParsedEvent
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
+import ingest
 
 NOW = datetime.now(timezone.utc)
 
@@ -25,10 +27,10 @@ def ev(n, raw, src, dst=None, minutes=0, band="40m", snr=None, rx_snr=None, etyp
 
 @pytest.fixture
 def client(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    monkeypatch.setattr(backend_module, "MYCALL", "KE8SWO")
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS["my_call"] = "KE8SWO"
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(core, "MYCALL", "KE8SWO")
+    with core.STATUS_LOCK:
+        core.STATUS["my_call"] = "KE8SWO"
     return TestClient(backend_module.app)
 
 
@@ -50,7 +52,7 @@ def test_add_list_remove(client):
 
 
 def test_reachability_per_band(client, backend_module):
-    store = backend_module.store_event
+    store = core.store_event
     # 40m: I decode K9DGY at -12, and K9DGY reports me at -08 -> two-way, fresh
     store(ev(1, "K9DGY: WR4ITH HEARTBEAT SNR -03", "K9DGY", "WR4ITH", minutes=5, snr=-3, rx_snr=-12,
              etype="heartbeat_report"))
@@ -83,7 +85,7 @@ def test_reachability_per_band(client, backend_module):
 
 
 def test_recent_but_not_now(client, backend_module):
-    backend_module.store_event(ev(1, "WR4ITH: K9DGY SNR -10", "WR4ITH", "K9DGY", minutes=120, snr=-10))
+    core.store_event(ev(1, "WR4ITH: K9DGY SNR -10", "WR4ITH", "K9DGY", minutes=120, snr=-10))
     client.post("/api/team", json={"callsign": "WR4ITH"})
     m = client.get("/api/team").json()[0]
     assert m["reach"] == "recent"
@@ -92,7 +94,7 @@ def test_recent_but_not_now(client, backend_module):
 
 
 def test_latest_checkin_and_sitrep(client, backend_module):
-    store = backend_module.store_event
+    store = core.store_event
     store(ev(1, "KD9KUA: @GHOSTNET CHECK-IN QRV EN61", "KD9KUA", minutes=30, etype="broadcast_group"))
     store(ev(2, "KD9KUA: @GHOSTNET SITREP STATUS: GREEN POWER: GRID", "KD9KUA", minutes=10,
              etype="broadcast_group"))
@@ -103,9 +105,9 @@ def test_latest_checkin_and_sitrep(client, backend_module):
 
 
 def test_unknown_band_hidden_when_real_bands_exist(client, backend_module):
-    backend_module.store_event(ev(1, "WR4ITH: K9DGY SNR -10", "WR4ITH", "K9DGY", minutes=2, snr=-10))
-    backend_module.store_event(ev(2, "WR4ITH: AD8IM SNR -11", "WR4ITH", "AD8IM", minutes=50, band=None))
-    backend_module.store_event(ev(3, "KD9KUA: AD8IM SNR -11", "KD9KUA", "AD8IM", minutes=50, band=None))
+    core.store_event(ev(1, "WR4ITH: K9DGY SNR -10", "WR4ITH", "K9DGY", minutes=2, snr=-10))
+    core.store_event(ev(2, "WR4ITH: AD8IM SNR -11", "WR4ITH", "AD8IM", minutes=50, band=None))
+    core.store_event(ev(3, "KD9KUA: AD8IM SNR -11", "KD9KUA", "AD8IM", minutes=50, band=None))
     client.post("/api/team", json={"callsign": "WR4ITH"})
     client.post("/api/team", json={"callsign": "KD9KUA"})
     team = {m["callsign"]: [b["band"] for b in m["bands"]] for m in client.get("/api/team").json()}
@@ -113,17 +115,17 @@ def test_unknown_band_hidden_when_real_bands_exist(client, backend_module):
 
 
 def test_sorted_reachable_first(client, backend_module):
-    backend_module.store_event(ev(1, "WR4ITH: K9DGY SNR -10", "WR4ITH", "K9DGY", minutes=2, snr=-10))
+    core.store_event(ev(1, "WR4ITH: K9DGY SNR -10", "WR4ITH", "K9DGY", minutes=2, snr=-10))
     for call in ("AD8IM", "WR4ITH"):
         client.post("/api/team", json={"callsign": call})
     assert [m["callsign"] for m in client.get("/api/team").json()] == ["WR4ITH", "AD8IM"]
 
 
 def test_assembler_records_decode_snr(backend_module, temp_db, db_rows, monkeypatch):
-    monkeypatch.setattr(backend_module, "_frame_assembler", backend_module.FrameAssembler())
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(ingest, "_frame_assembler", ingest.FrameAssembler())
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
     for i, (bits, text, snr) in enumerate([(1, "K9DGY: ", -10), (2, "WR4ITH SNR -03 ", -14)]):
-        backend_module._handle_js8call_api_packet({"type": "RX.ACTIVITY", "value": text, "params": {
+        ingest._handle_js8call_api_packet({"type": "RX.ACTIVITY", "value": text, "params": {
             "BITS": bits, "DIAL": 7107000, "OFFSET": 900, "SNR": snr, "SPEED": 0,
             "UTC": int((NOW.timestamp() + i * 15) * 1000)}})
     assert db_rows("SELECT rx_snr FROM events") == [{"rx_snr": -12}]

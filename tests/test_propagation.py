@@ -12,6 +12,7 @@ from models import ParsedEvent
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
 
 NOW = datetime(2026, 12, 10, 18, 0, tzinfo=timezone.utc)
 
@@ -163,16 +164,16 @@ def ev(n, src, band, minutes, rx_snr):
 
 @pytest.fixture
 def client(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    monkeypatch.setattr(backend_module, "MYCALL", "KE8SWO")
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS["my_call"] = "KE8SWO"
-        backend_module.STATUS["my_grid"] = "EN82lk"
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(core, "MYCALL", "KE8SWO")
+    with core.STATUS_LOCK:
+        core.STATUS["my_call"] = "KE8SWO"
+        core.STATUS["my_grid"] = "EN82lk"
     return TestClient(backend_module.app)
 
 
 def test_api_heard_and_manual(client, backend_module, temp_db):
-    store = backend_module.store_event
+    store = core.store_event
     store(ev(1, "WR4ITH", "40m", 5, -12))
     store(ev(2, "K9DGY", "40m", 10, -3))
     store(ev(3, "AK4AG", "20m", 20, -18))
@@ -204,6 +205,6 @@ def test_api_heard_and_manual(client, backend_module, temp_db):
 def test_api_refresh_offline(client, backend_module, monkeypatch):
     def offline(url):
         raise OSError("no network")
-    monkeypatch.setattr(backend_module, "_http_get_text", offline)
+    monkeypatch.setattr(core, "_http_get_text", offline)
     assert client.post("/api/propagation/refresh").json()["ok"] is False
     assert client.get("/api/propagation").json()["last_fetch"]["ok"] is False

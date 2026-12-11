@@ -10,6 +10,7 @@ import watch
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
 
 NOW = datetime(2026, 12, 10, 23, 0, tzinfo=timezone.utc)
 ITEMS = [("call", "KJ4MZ"), ("group", "@GHOSTNET"), ("keyword", "EMERGENCY"), ("keyword", "NO POWER"), ("keyword", "C++")]
@@ -82,9 +83,9 @@ def test_duplicate_and_remove(cur):
 
 @pytest.fixture
 def client(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS.update(my_call="KE8SWO")
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    with core.STATUS_LOCK:
+        core.STATUS.update(my_call="KE8SWO")
     return TestClient(backend_module.app)
 
 
@@ -92,7 +93,7 @@ def test_api_and_ingest_hook(client, backend_module):
     from models import ParsedEvent
     assert client.post("/api/watch", json={"kind": "call", "value": "kj4mz", "sound": True}).status_code == 200
     assert client.post("/api/watch", json={"kind": "call", "value": "KJ4MZ"}).status_code == 422
-    backend_module.store_event(ParsedEvent(
+    core.store_event(ParsedEvent(
         id="w1", timestamp=datetime.now(timezone.utc).isoformat(), raw_text="KJ4MZ: KE8SWO HELLO",
         event_type="directed_message", source_station="KJ4MZ", target_station="KE8SWO", group_name=None, snr=None,
         hearing_layer="direct", confidence="high", grid_in_text=None, parser_note=None, band="40m"))

@@ -83,6 +83,7 @@ def test_band_filter():
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
 
 NOW = datetime.now(timezone.utc)
 
@@ -96,15 +97,15 @@ def ev(n, raw, src, dst, etype, snr=None, minutes=5, note=None):
 
 @pytest.fixture
 def client(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    monkeypatch.setattr(backend_module, "MYCALL", ME)
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS["my_call"] = ME
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(core, "MYCALL", ME)
+    with core.STATUS_LOCK:
+        core.STATUS["my_call"] = ME
     return TestClient(backend_module.app)
 
 
 def test_api_relays_from_traffic(client, backend_module):
-    store = backend_module.store_event
+    store = core.store_event
     store(ev(1, "K9DGY: AK4AG HEARTBEAT SNR -15", "K9DGY", "AK4AG", "heartbeat_report", snr=-15))
     store(ev(2, "K9DGY: KE8SWO SNR -09", "K9DGY", ME, "snr_report", snr=-9))
     store(ev(3, "AK4AG: K9DGY ACK", "AK4AG", "K9DGY", "directed_ack", minutes=600))   # outside window
@@ -121,14 +122,14 @@ def test_api_relays_from_traffic(client, backend_module):
 
 
 def test_hearing_list_counts_as_heard(client, backend_module):
-    backend_module.store_event(ev(1, "WR4ITH: K9DGY HEARING AK4AG", "WR4ITH", "K9DGY", "directed_hearing",
+    core.store_event(ev(1, "WR4ITH: K9DGY HEARING AK4AG", "WR4ITH", "K9DGY", "directed_hearing",
                                   note="also heard: AK4AG"))
     relays = client.get("/api/relays/AK4AG").json()["relays"]
     assert relays and relays[0]["relay"] == "WR4ITH"
 
 
 def test_team_card_suggests_relays(client, backend_module):
-    store = backend_module.store_event
+    store = core.store_event
     store(ev(1, "K9DGY: AK4AG HEARTBEAT SNR -15", "K9DGY", "AK4AG", "heartbeat_report", snr=-15))
     client.post("/api/team", json={"callsign": "AK4AG"})
     client.post("/api/team", json={"callsign": "K9DGY"})

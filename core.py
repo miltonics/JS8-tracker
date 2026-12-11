@@ -1,0 +1,641 @@
+"""Shared state and services for the JS8-tracker backend.
+
+Station config (MYCALL, grid), status counters, the grid lookup queue, event
+storage, the two-way JS8Call API link, the TX confirm store, rig/config reads,
+the CoT bridge, space weather and ALL.TXT coverage sync.
+
+Other modules reach these as core.NAME (never from-import), so a value that
+changes at run time, or that a test patches, is seen everywhere.
+"""
+from __future__ import annotations
+
+import json
+import queue
+import re
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Optional
+
+import requests
+from fastapi import HTTPException
+from pydantic import BaseModel
+
+import db
+from db import grid_source_beats
+from models import CONF_HIGH, CONF_LOW, CONF_MED, ParsedEvent, utc_now
+import cot
+import tx
+import nets
+import coverage
+import watch
+import mcforms
+import alltxt
+import spaceweather
+from parsing import freq_to_band, GRID_RE, PacketParseResult, TYPE_DECODE
+from lookups import GridCache, HamQTHClient, resolve_grid
+
+
+UDP_HOST = "127.0.0.1"
+UDP_PORT = 2237
+HTTP_HOST = "127.0.0.1"
+HTTP_PORT = 5000
+FORWARD_UDP_ENABLED = False
+FORWARD_UDP_HOST = "127.0.0.1"
+FORWARD_UDP_PORT = 2240
+BUILD_TAG = "js8-tracker-0.9.15"
+
+
+# JS8Call UDP JSON API (port 2239) — richer data, no fragmentation, includes grids
+JS8CALL_API_HOST = "127.0.0.1"
+JS8CALL_API_PORT = 2239
+
+
+# ── USER CONFIG ───────────────────────────────────────────
+# Set your callsign here, or in the web UI (Settings). This is the only line
+# most users need to change.
+MYCALL = "KE8SWO"
+# Optional: your own grid, e.g. "EN82" or "EN82pi". Leave empty to look it up.
+MY_GRID_OVERRIDE = ""
+
+# Callsign and grid entered in the web UI Settings panel are saved here and
+# win over the two lines above. Delete the file to go back to the defaults.
+HERE = Path(__file__).parent
+STATION_CONFIG_PATH = HERE / "station_config.json"
+CALLSIGN_RE = re.compile(r"^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](/[A-Z0-9]{1,4})?$")
+
+
+def load_station_config() -> None:
+    """Apply station_config.json (if present) over the MYCALL / MY_GRID_OVERRIDE defaults."""
+    global MYCALL, MY_GRID_OVERRIDE
+    try:
+        data = json.loads(STATION_CONFIG_PATH.read_text())
+    except (OSError, ValueError):
+        return
+    call = str(data.get("callsign", "")).strip().upper()
+    if CALLSIGN_RE.match(call):
+        MYCALL = call
+    grid = str(data.get("grid", "")).strip()
+    if grid == "" or GRID_RE.fullmatch(grid):
+        MY_GRID_OVERRIDE = grid
+
+
+load_station_config()
+
+
+# ============================================================
+# Pydantic response models
+# ============================================================
+class StatusResponse(BaseModel):
+    app_name: str
+    build_tag: str
+    udp_host: str
+    udp_port: int
+    http_host: str
+    http_port: int
+    started_at: str
+    total_events: int
+    high_confidence: int
+    medium_confidence: int
+    low_confidence: int
+    dropped_lines: int
+    ignored_packets: int
+    decode_packets: int
+    non_decode_packets: int
+    parse_errors: int
+    empty_decodes: int
+    last_event_at: Optional[str]
+    last_decode_text: Optional[str]
+    last_packet_type: Optional[str]
+    lookup_hits: int
+    lookup_misses: int
+    lookup_errors: int
+    lookup_queue_depth: int
+    hamqth_configured: bool
+    my_call: str
+    my_grid: Optional[str]
+    last_prune_at: Optional[str]
+    last_prune_deleted: int
+    js8call_api_connected: bool
+    js8call_api_packets: int
+    fcc_db_available: bool
+    ca_db_available: bool = False
+    current_band: Optional[str]
+    current_dial_freq_hz: Optional[int]
+
+
+class EventResponse(BaseModel):
+    id: str
+    timestamp: str
+    raw_text: str
+    event_type: str
+    source_station: Optional[str]
+    target_station: Optional[str]
+    group_name: Optional[str]
+    snr: Optional[int]
+    hearing_layer: str
+    confidence: str
+    grid_in_text: Optional[str]
+    parser_note: Optional[str]
+    tactical_type: Optional[str] = None
+    priority: str = "normal"
+    missing_parts: Optional[str] = None   # "" complete, "start,end" etc. partial, None unknown
+
+
+class GridRecordResponse(BaseModel):
+    grid: str
+    source: str
+    observed_at: str
+    confidence: str
+
+
+class StationResponse(BaseModel):
+    callsign: str
+    best_grid: Optional[str]
+    best_grid_source: str
+    last_heard_at: Optional[str]
+    last_snr: Optional[int]
+    snr_min: Optional[int]
+    snr_max: Optional[int]
+    hearing_layer: str
+    confidence: str
+    event_count: int
+    active_groups: list[str]
+    is_local: bool
+    grid_status: str
+
+
+class ConnectionResponse(BaseModel):
+    source: str
+    target: str
+    target_type: str
+    connection_type: str
+    first_seen_at: str
+    last_seen_at: str
+    count: int
+    last_snr: Optional[int]
+    weight: float
+    hearing_layer: str
+    confidence: str
+
+
+class GroupResponse(BaseModel):
+    name: str
+    last_activity_at: Optional[str]
+    active_station_count: int
+    event_count: int
+    confidence: str
+    members: list[str]  # callsigns active in this group within window
+
+
+STARTED_AT = datetime.now(timezone.utc).isoformat()
+STATUS_LOCK = threading.Lock()
+STATUS: dict = {
+    "total_events": 0,
+    "high_confidence": 0,
+    "medium_confidence": 0,
+    "low_confidence": 0,
+    "dropped_lines": 0,
+    "ignored_packets": 0,
+    "decode_packets": 0,
+    "non_decode_packets": 0,
+    "parse_errors": 0,
+    "empty_decodes": 0,
+    "last_event_at": None,
+    "last_decode_text": None,
+    "last_packet_type": None,
+    "lookup_hits": 0,
+    "lookup_misses": 0,
+    "lookup_errors": 0,
+    "lookup_queue_depth": 0,
+    "my_call": "",
+    "my_grid": None,
+    "last_prune_at": None,
+    "last_prune_deleted": 0,
+    "js8call_api_connected": False,
+    "fcc_db_available": False,
+    "ca_db_available": False,
+    "js8call_api_packets": 0,
+    "current_band": None,
+    "current_dial_freq_hz": None,
+}
+
+
+# ============================================================
+# Background lookup worker
+# ============================================================
+_lookup_queue: queue.Queue[str] = queue.Queue(maxsize=500)
+_grid_cache = GridCache()
+_hamqth_client: Optional[HamQTHClient] = None
+
+
+def _apply_lookup_grid(callsign: str, grid: str, timestamp: str) -> None:
+    """Write a lookup-sourced grid into stations + station_grids."""
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        cur.execute("SELECT best_grid, best_grid_source FROM stations WHERE callsign = ?", (callsign,))
+        row = cur.fetchone()
+        if row is None:
+            con.close()
+            return  # station disappeared; skip
+
+        current_grid, current_source = row
+        current_source = current_source or "unknown"
+
+        # Only write if lookup beats or equals current source
+        if current_grid is None or grid_source_beats("lookup", current_source):
+            cur.execute("""
+                UPDATE stations SET best_grid = ?, best_grid_source = ?, grid_status = 'found'
+                WHERE callsign = ?
+            """, (grid, "lookup", callsign))
+
+        # Always record in station_grids
+        cur.execute("""
+            INSERT INTO station_grids (callsign, grid, source, observed_at, confidence)
+            VALUES (?, ?, 'lookup', ?, 'medium')
+            ON CONFLICT(callsign, grid, source) DO UPDATE SET
+                observed_at = excluded.observed_at
+        """, (callsign, grid, timestamp))
+
+        con.commit()
+        with STATUS_LOCK:
+            STATUS["lookup_hits"] += 1
+    finally:
+        con.close()
+
+
+def find_own_grid() -> tuple[Optional[str], Optional[str]]:
+    """Our own grid: config override first, then HamQTH, callook, FCC and Canada."""
+    override = MY_GRID_OVERRIDE.strip()
+    if override and GRID_RE.fullmatch(override):
+        return override.upper()[:4] + override[4:6].lower(), "config"
+    return resolve_grid(MYCALL, _hamqth_client)
+
+
+def _set_own_grid(grid: str, source: str) -> None:
+    with STATUS_LOCK:
+        STATUS["my_grid"] = grid
+    con = db.connect()
+    try:
+        con.execute(
+            "UPDATE stations SET best_grid = ?, best_grid_source = 'lookup', grid_status = 'found' WHERE callsign = ?",
+            (grid, MYCALL),
+        )
+        con.commit()
+    finally:
+        con.close()
+    print(f"[js8-tracker] own grid: {grid} (from {source})", flush=True)
+
+
+def _own_grid_worker() -> None:
+    """Find our own grid at startup. Retries with backoff until something answers,
+    so a slow or unreachable HamQTH never leaves the map without our position."""
+    delay = 5
+    while True:
+        try:
+            grid, source = find_own_grid()
+            if grid:
+                _set_own_grid(grid, source)
+                return
+            print(f"[js8-tracker] own grid not found yet, retrying in {delay}s", flush=True)
+        except Exception as exc:
+            print(f"[js8-tracker] own grid lookup failed: {exc}", flush=True)
+        time.sleep(delay)
+        delay = min(delay * 2, 300)
+
+
+def apply_station_config(callsign: str, grid: str) -> dict:
+    """Change our own callsign and/or grid while running, save it, and refresh the map position."""
+    global MYCALL, MY_GRID_OVERRIDE
+    call = callsign.strip().upper()
+    grid = grid.strip()
+    if not CALLSIGN_RE.match(call):
+        raise HTTPException(status_code=422, detail=f"'{callsign}' does not look like a callsign")
+    if grid and not GRID_RE.fullmatch(grid):
+        raise HTTPException(status_code=422, detail=f"'{grid}' is not a valid grid square (example: EN82 or EN82pi)")
+    old_call = MYCALL
+    MYCALL = call
+    MY_GRID_OVERRIDE = grid
+    STATION_CONFIG_PATH.write_text(json.dumps({"callsign": call, "grid": grid}, indent=2))
+    if old_call != call:
+        con = db.connect()
+        try:
+            con.execute("UPDATE stations SET is_local = 0 WHERE callsign = ?", (old_call,))
+            con.commit()
+        finally:
+            con.close()
+    with STATUS_LOCK:
+        STATUS["my_call"] = call
+        if not grid:
+            STATUS["my_grid"] = ""
+    _register_local_station()
+    if grid:
+        _set_own_grid(*find_own_grid())
+    else:
+        threading.Thread(target=_own_grid_worker, daemon=True, name="own-grid").start()
+    return {"callsign": MYCALL, "grid": MY_GRID_OVERRIDE}
+
+
+def _register_local_station() -> None:
+    """Insert own callsign into stations table as local station on startup."""
+    now = utc_now()
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        cur.execute("SELECT callsign FROM stations WHERE callsign = ?", (MYCALL,))
+        if cur.fetchone() is None:
+            cur.execute("""
+                INSERT INTO stations
+                    (callsign, best_grid, best_grid_source, last_heard_at,
+                     snr_min, snr_max, last_snr, hearing_layer, confidence,
+                     event_count, active_groups, is_local, grid_status)
+                VALUES (?, NULL, 'unknown', ?, NULL, NULL, NULL, 'direct', 'high', 0, '', 1, 'pending')
+            """, (MYCALL, now))
+        else:
+            cur.execute("UPDATE stations SET is_local = 1 WHERE callsign = ?", (MYCALL,))
+        con.commit()
+        print(f"[js8-tracker] registered local station: {MYCALL}", flush=True)
+    finally:
+        con.close()
+
+
+def enqueue_lookup(callsign: str) -> None:
+    """Queue a callsign for grid lookup if not already cached and queue not full."""
+    found, _ = _grid_cache.get(callsign)
+    if found:
+        return
+    try:
+        _lookup_queue.put_nowait(callsign)
+    except queue.Full:
+        pass  # drop silently if queue is full
+
+
+def store_event(event: ParsedEvent) -> None:
+    """Persist an event, then queue grid lookups and update the status counters."""
+    db.store_event(event)
+    _check_watch(event)
+
+    # Enqueue grid lookups for any station without a transmitted grid
+    if event.source_station and not event.grid_in_text:
+        enqueue_lookup(event.source_station)
+    if event.target_station and not event.grid_in_text:
+        enqueue_lookup(event.target_station)
+
+    with STATUS_LOCK:
+        STATUS["total_events"] += 1
+        if event.confidence == CONF_HIGH:
+            STATUS["high_confidence"] += 1
+        elif event.confidence == CONF_MED:
+            STATUS["medium_confidence"] += 1
+        elif event.confidence == CONF_LOW:
+            STATUS["low_confidence"] += 1
+        STATUS["last_event_at"] = event.timestamp
+
+
+def _check_watch(event: ParsedEvent) -> None:
+    """Watchlist: record hits for a newly stored event (never let it break ingest)."""
+    try:
+        con = db.connect()
+        try:
+            hit = watch.check(con.cursor(), event.__dict__, _tx_context()[0], datetime.now(timezone.utc))
+            con.commit()
+        finally:
+            con.close()
+        if hit:
+            print(f"[js8-tracker] watch: {', '.join(h['value'] for h in hit)} in {event.raw_text[:60]}", flush=True)
+    except Exception as exc:
+        print(f"[js8-tracker] watch check failed: {exc}", flush=True)
+
+
+def note_drop() -> None:
+    with STATUS_LOCK:
+        STATUS["dropped_lines"] += 1
+
+
+def note_packet(parse_result: PacketParseResult) -> None:
+    with STATUS_LOCK:
+        if parse_result.packet_type_name:
+            STATUS["last_packet_type"] = parse_result.packet_type_name
+        if parse_result.parse_error:
+            STATUS["parse_errors"] += 1
+            STATUS["ignored_packets"] += 1
+            return
+        if parse_result.packet_type == TYPE_DECODE:
+            STATUS["decode_packets"] += 1
+            STATUS["last_decode_text"] = parse_result.text
+            if not parse_result.text:
+                STATUS["empty_decodes"] += 1
+        else:
+            STATUS["non_decode_packets"] += 1
+            STATUS["ignored_packets"] += 1
+
+
+# The API is two-way: JS8Call (UDP server 127.0.0.1:2239, "Accept UDP requests")
+# takes commands sent back to the address its packets come from.
+_js8_api_sock = None
+_js8_api_lock = threading.Lock()
+_js8_api_peer: dict = {"addr": None, "at": None}
+JS8_API_STALE_SECONDS = 120
+
+
+def js8call_link() -> dict:
+    with _js8_api_lock:
+        addr, at = _js8_api_peer["addr"], _js8_api_peer["at"]
+    if addr is None or _js8_api_sock is None:
+        return {"state": "never", "age_seconds": None}
+    age = time.time() - at
+    return {"state": "ok" if age <= JS8_API_STALE_SECONDS else "stale", "age_seconds": round(age)}
+
+
+def send_js8call(msg_type: str, value: str, params: Optional[dict] = None) -> None:
+    """Send one API command to JS8Call. Raises tx.TxError if JS8Call cannot be reached."""
+    with _js8_api_lock:
+        addr, at = _js8_api_peer["addr"], _js8_api_peer["at"]
+    if addr is None or _js8_api_sock is None:
+        raise tx.TxError("JS8Call has not been heard on the API yet: is it running with UDP 2239 reporting on?")
+    if time.time() - at > JS8_API_STALE_SECONDS:
+        raise tx.TxError(f"nothing from JS8Call for {round(time.time() - at)} s: is it still running?")
+    msg = {"type": msg_type, "value": value, "params": {**(params or {}), "_ID": int(time.time() * 1000)}}
+    try:
+        _js8_api_sock.sendto(json.dumps(msg).encode("utf-8"), addr)
+    except OSError as exc:
+        raise tx.TxError(f"could not send to JS8Call: {exc}")
+
+
+def _report_row_to_dict(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    try:
+        d["fields"] = json.loads(d.pop("fields_json", "{}") or "{}")
+    except Exception:
+        d["fields"] = {}
+    return d
+
+
+# ---- Transmit: report composer (every send confirmed by the operator) ----
+tx_pending = tx.PendingStore()
+
+
+def _tx_context() -> tuple[str, Optional[str], Optional[int], Optional[str]]:
+    with STATUS_LOCK:
+        return (STATUS.get("my_call") or MYCALL, STATUS.get("my_grid") or None,
+                STATUS.get("current_speed"), STATUS.get("current_band"))
+
+
+def _tx_preview(text: str) -> dict:
+    my_call, _, speed, band = _tx_context()
+    return {"text": text, "on_air": f"{my_call}: {text}", "estimate": tx.estimate(text, my_call, speed),
+            "band": band, "link": js8call_link(), "parses_back": tx.round_trips(text)}
+
+
+def rig_state() -> dict:
+    with STATUS_LOCK:
+        dial = STATUS.get("current_dial_freq_hz")
+        return {"dial_hz": dial, "offset_hz": STATUS.get("current_offset"), "speed": STATUS.get("current_speed"),
+                "band": freq_to_band(dial) if dial else None,
+                "speed_name": nets.SPEED_NAMES.get(STATUS.get("current_speed"))}
+
+
+def _read_rig(wait: float = 2.0) -> dict:
+    """Ask JS8Call for dial, offset and speed (read-only) and wait briefly for the answers."""
+    asked = time.time()
+    try:
+        send_js8call("RIG.GET_FREQ", "")
+        send_js8call("MODE.GET_SPEED", "")
+    except tx.TxError:
+        return rig_state()
+    while time.time() - asked < wait:
+        with STATUS_LOCK:
+            done = (STATUS.get("rig_read_at") or 0) >= asked and (STATUS.get("speed_read_at") or 0) >= asked
+        if done:
+            break
+        time.sleep(0.05)
+    return rig_state()
+
+
+# ---- CoT output to ATAK / WinTAK / iTAK (off until switched on) ----
+COT_CONFIG_PATH = HERE / "cot_config.json"
+COT_TICK_SECONDS = 30
+COT_STATION_MINUTES = 60
+cot_bridge = cot.CotBridge(COT_CONFIG_PATH)
+
+
+def _cot_points(now: datetime) -> list:
+    cfg = cot_bridge.config
+    stale_h = cfg["stale_hours"]
+    since = (now - timedelta(hours=stale_h)).isoformat()
+    con = db.connect()
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute(
+            "SELECT * FROM tactical_reports WHERE lat IS NOT NULL AND timestamp >= ? ORDER BY timestamp",
+            (since,),
+        ).fetchall()
+        points = [cot.report_point(_report_row_to_dict(r), stale_h) for r in rows]
+        if cfg["stations"]:
+            st_since = (now - timedelta(minutes=COT_STATION_MINUTES)).isoformat()
+            for r in con.execute(
+                "SELECT callsign, best_grid, last_heard_at, last_snr, last_band FROM stations "
+                "WHERE best_grid IS NOT NULL AND last_heard_at >= ? AND callsign != ?",
+                (st_since, MYCALL),
+            ).fetchall():
+                p = cot.station_point(r["callsign"], r["best_grid"], r["last_heard_at"], r["last_snr"],
+                                      r["last_band"], COT_STATION_MINUTES / 60)
+                if p:
+                    points.append(p)
+    finally:
+        con.close()
+    return points
+
+
+# ---- Propagation: solar numbers, band guide, what we hear ----
+SPACE_WEATHER_REFRESH_MIN = 30
+_sw_last_fetch: dict = {"at": None, "ok": None}
+
+
+def _http_get_text(url: str) -> str:
+    r = requests.get(url, timeout=15, headers={"User-Agent": "js8-tracker"})
+    r.raise_for_status()
+    return r.text
+
+
+def refresh_space_weather() -> dict:
+    # Download everything before opening a write: a transaction held across
+    # slow HTTP calls blocks the decode feed and the ALL.TXT reader.
+    bodies: dict = {}
+    for url in (spaceweather.FLUX_URL, spaceweather.KP_NOW_URL, spaceweather.KP_3H_URL, spaceweather.OUTLOOK_URL):
+        try:
+            bodies[url] = _http_get_text(url)
+        except Exception as exc:
+            bodies[url] = exc
+
+    def get(url: str) -> str:
+        b = bodies[url]
+        if isinstance(b, Exception):
+            raise b
+        return b
+
+    con = db.connect()
+    try:
+        got = spaceweather.fetch_noaa(con.cursor(), get)
+        con.commit()
+    finally:
+        con.close()
+    was_ok = _sw_last_fetch["ok"]
+    _sw_last_fetch.update(at=datetime.now(timezone.utc).isoformat(), ok=got["ok"])
+    if got["ok"] != was_ok:   # log changes only, not every offline retry
+        print(f"[js8-tracker] space weather: {'NOAA fetched' if got['ok'] else 'NOAA unreachable, using saved numbers'}",
+              flush=True)
+    return got
+
+
+# ---- Reply tracking and coverage, from ALL.TXT (receive-only) ----
+COVERAGE_SYNC_S = 60
+_coverage_state: dict = {"last": None, "running": False}
+
+
+def sync_coverage() -> dict:
+    my_call = _tx_context()[0]
+    _coverage_state["running"] = True
+    con = db.connect()
+    try:
+        r = coverage.sync(con, alltxt.DEFAULT_PATH, my_call)
+    except Exception as exc:          # keep the worker alive; report on the API
+        r = {"ok": False, "error": str(exc)}
+    finally:
+        con.close()
+        _coverage_state["running"] = False
+    r["at"] = datetime.now(timezone.utc).isoformat()
+    _coverage_state["last"] = r
+    if r.get("full"):
+        print(f"[js8-tracker] coverage: read ALL.TXT, {r.get('new_obs')} SNR readings, {r.get('new_sent')} transmissions", flush=True)
+    return r
+
+
+def sync_forms() -> None:
+    """MCForms: pick up new forms from DIRECTED.TXT (read only)."""
+    try:
+        con = db.connect()
+        try:
+            n = mcforms.sync(con)
+        finally:
+            con.close()
+        if n:
+            print(f"[js8-tracker] forms: {n} new", flush=True)
+    except Exception as exc:
+        print(f"[js8-tracker] forms sync failed: {exc}", flush=True)
+
+
+def _read_js8_config(wait: float = 2.0) -> Optional[dict]:
+    """Ask JS8Call for its settings (STATION.GET_CONFIG, read only). None if no answer:
+    an older JS8Call without this command, or JS8Call not reachable."""
+    asked = time.time()
+    send_js8call("STATION.GET_CONFIG", "")
+    while time.time() - asked < wait:
+        with _js8_api_lock:
+            if (_js8_api_peer.get("config_at") or 0) >= asked:
+                return dict(_js8_api_peer["config"])
+        time.sleep(0.05)
+    return None

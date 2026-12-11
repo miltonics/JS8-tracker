@@ -6,15 +6,16 @@ import pytest
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
 
 
 @pytest.fixture
 def client(backend_module, temp_db, tmp_path, monkeypatch):
-    monkeypatch.setattr(backend_module, "STATION_CONFIG_PATH", tmp_path / "station_config.json")
-    monkeypatch.setattr(backend_module, "MYCALL", "KE8SWO")
-    monkeypatch.setattr(backend_module, "MY_GRID_OVERRIDE", "")
+    monkeypatch.setattr(core, "STATION_CONFIG_PATH", tmp_path / "station_config.json")
+    monkeypatch.setattr(core, "MYCALL", "KE8SWO")
+    monkeypatch.setattr(core, "MY_GRID_OVERRIDE", "")
     # never touch the network from a test
-    monkeypatch.setattr(backend_module, "resolve_grid", lambda call, client: ("EN82", "test"))
+    monkeypatch.setattr(core, "resolve_grid", lambda call, client: ("EN82", "test"))
     return TestClient(backend_module.app)
 
 
@@ -43,9 +44,9 @@ def test_callsign_change_moves_local_flag(client, db_rows):
 def test_saved_file_is_loaded_at_startup(backend_module, tmp_path, monkeypatch):
     path = tmp_path / "station_config.json"
     path.write_text(json.dumps({"callsign": "N8XYZ", "grid": "EN83"}))
-    monkeypatch.setattr(backend_module, "STATION_CONFIG_PATH", path)
-    monkeypatch.setattr(backend_module, "MYCALL", "KE8SWO")
-    monkeypatch.setattr(backend_module, "MY_GRID_OVERRIDE", "")
-    backend_module.load_station_config()
-    assert backend_module.MYCALL == "N8XYZ"
-    assert backend_module.MY_GRID_OVERRIDE == "EN83"
+    monkeypatch.setattr(core, "STATION_CONFIG_PATH", path)
+    monkeypatch.setattr(core, "MYCALL", "KE8SWO")
+    monkeypatch.setattr(core, "MY_GRID_OVERRIDE", "")
+    core.load_station_config()
+    assert core.MYCALL == "N8XYZ"
+    assert core.MY_GRID_OVERRIDE == "EN83"

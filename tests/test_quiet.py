@@ -7,6 +7,7 @@ import pytest
 
 import quiet
 import tx
+import core
 
 NOW = datetime(2026, 12, 11, 1, 0, tzinfo=timezone.utc)
 ON = {"AUTO_REPLY": True, "JS8HB": True, "HBACK": True, "HB_TIMER_ACTIVE": False}
@@ -54,8 +55,8 @@ def fake_js8(backend_module, monkeypatch):
         if key:
             state[key] = value == "true"
 
-    monkeypatch.setattr(backend_module, "send_js8call", send)
-    monkeypatch.setattr(backend_module, "_read_js8_config", lambda wait=2.0: dict(state))
+    monkeypatch.setattr(core, "send_js8call", send)
+    monkeypatch.setattr(core, "_read_js8_config", lambda wait=2.0: dict(state))
     return state, sent
 
 
@@ -83,8 +84,8 @@ def test_api_quiet_round_trip(backend_module, temp_db, fake_js8):
 def test_api_old_js8call(backend_module, temp_db, monkeypatch):
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
-    monkeypatch.setattr(backend_module, "send_js8call", lambda *a, **k: None)
-    monkeypatch.setattr(backend_module, "_read_js8_config", lambda wait=2.0: None)
+    monkeypatch.setattr(core, "send_js8call", lambda *a, **k: None)
+    monkeypatch.setattr(core, "_read_js8_config", lambda wait=2.0: None)
     r = TestClient(backend_module.app).post("/api/quiet/prepare", json={"action": "on"})
     assert r.status_code == 503 and "GET_CONFIG" in r.json()["detail"]
 
@@ -95,10 +96,10 @@ def test_net_plan_quiet_switch_and_return(backend_module, temp_db, fake_js8, mon
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
     state, sent = fake_js8
-    monkeypatch.setattr(backend_module, "tx_pending", tx.PendingStore())
-    monkeypatch.setattr(backend_module, "_read_rig", lambda wait=2.0: backend_module.rig_state())
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS.update(current_dial_freq_hz=14078000, current_offset=1000, current_speed=1)
+    monkeypatch.setattr(core, "tx_pending", tx.PendingStore())
+    monkeypatch.setattr(core, "_read_rig", lambda wait=2.0: core.rig_state())
+    with core.STATUS_LOCK:
+        core.STATUS.update(current_dial_freq_hz=14078000, current_offset=1000, current_speed=1)
     c = TestClient(backend_module.app)
     plan = {"name": "GhostNet", "group_name": "@GHOSTNET", "dial_hz": 7107000, "quiet": True}
     pid = c.post("/api/nets/plans", json=plan).json()["id"]

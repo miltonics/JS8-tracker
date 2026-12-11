@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 
 import lookups
+import core
 
 
 @pytest.fixture
@@ -113,30 +114,30 @@ def test_grid_cache_hit_and_miss_ttls(monkeypatch):
 # ---- own grid ----------------------------------------------------------
 
 def test_own_grid_uses_override_first(backend_module, monkeypatch):
-    monkeypatch.setattr(backend_module, "MY_GRID_OVERRIDE", "en82PI")
-    monkeypatch.setattr(backend_module, "resolve_grid", lambda *a, **k: ("ZZ99", "x"))
-    assert backend_module.find_own_grid() == ("EN82pi", "config")
+    monkeypatch.setattr(core, "MY_GRID_OVERRIDE", "en82PI")
+    monkeypatch.setattr(core, "resolve_grid", lambda *a, **k: ("ZZ99", "x"))
+    assert core.find_own_grid() == ("EN82pi", "config")
 
 
 def test_own_grid_ignores_a_malformed_override(backend_module, monkeypatch):
-    monkeypatch.setattr(backend_module, "MY_GRID_OVERRIDE", "not a grid")
-    monkeypatch.setattr(backend_module, "resolve_grid", lambda *a, **k: ("EN82", "FCC offline"))
-    assert backend_module.find_own_grid() == ("EN82", "FCC offline")
+    monkeypatch.setattr(core, "MY_GRID_OVERRIDE", "not a grid")
+    monkeypatch.setattr(core, "resolve_grid", lambda *a, **k: ("EN82", "FCC offline"))
+    assert core.find_own_grid() == ("EN82", "FCC offline")
 
 
 def test_own_grid_falls_back_to_offline_when_hamqth_is_unavailable(backend_module, monkeypatch):
     # No HamQTH client at all: the chain must still answer from an offline source
-    monkeypatch.setattr(backend_module, "MY_GRID_OVERRIDE", "")
-    monkeypatch.setattr(backend_module, "_hamqth_client", None)
+    monkeypatch.setattr(core, "MY_GRID_OVERRIDE", "")
+    monkeypatch.setattr(core, "_hamqth_client", None)
     monkeypatch.setattr(lookups, "callook_lookup_grid", lambda c: None)
     monkeypatch.setattr(lookups, "fcc_lookup_grid", lambda c: "EN82")
     monkeypatch.setattr(lookups, "ca_lookup_grid", lambda c: None)
-    assert backend_module.find_own_grid() == ("EN82", "FCC offline")
+    assert core.find_own_grid() == ("EN82", "FCC offline")
 
 
 def test_set_own_grid_updates_status_and_station(backend_module, temp_db, db_rows):
-    backend_module._register_local_station()
-    backend_module._set_own_grid("EN82", "test")
-    assert backend_module.STATUS["my_grid"] == "EN82"
-    row = db_rows("SELECT best_grid FROM stations WHERE callsign = ?", (backend_module.MYCALL,))[0]
+    core._register_local_station()
+    core._set_own_grid("EN82", "test")
+    assert core.STATUS["my_grid"] == "EN82"
+    row = db_rows("SELECT best_grid FROM stations WHERE callsign = ?", (core.MYCALL,))[0]
     assert row["best_grid"] == "EN82"

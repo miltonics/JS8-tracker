@@ -11,6 +11,7 @@ from models import ParsedEvent
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
 
 NOW = datetime(2026, 12, 10, 18, 0, tzinfo=timezone.utc)
 
@@ -128,10 +129,10 @@ def test_real_udp_to_localhost(tmp_path):
 def client(backend_module, temp_db, monkeypatch, tmp_path):
     sent = []
     bridge = cot.CotBridge(tmp_path / "cot.json", send=lambda d, a: sent.append((d, a)))
-    monkeypatch.setattr(backend_module, "cot_bridge", bridge)     # never touch the real cot_config.json
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS["my_grid"] = "EN82lk"
+    monkeypatch.setattr(core, "cot_bridge", bridge)     # never touch the real cot_config.json
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    with core.STATUS_LOCK:
+        core.STATUS["my_grid"] = "EN82lk"
     c = TestClient(backend_module.app)
     c.sent = sent
     return c
@@ -144,7 +145,7 @@ def test_api_config_points_and_test(client, backend_module):
     assert st["enabled"] and st["address"] == "239.2.3.1:6969"
 
     ts = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
-    backend_module.store_event(ParsedEvent(
+    core.store_event(ParsedEvent(
         id="e1", timestamp=ts, raw_text="WR4ITH: @TEAM #SPOT S:2 A:DIGGING L:EN82LK", event_type="broadcast_group",
         source_station="WR4ITH", target_station=None, group_name="@TEAM", snr=-10, hearing_layer="direct",
         confidence="high", grid_in_text=None, parser_note=None, band="40m"))
@@ -155,16 +156,16 @@ def test_api_config_points_and_test(client, backend_module):
     con.commit()
     con.close()
     now = datetime.now(timezone.utc)
-    points = backend_module._cot_points(now)
+    points = core._cot_points(now)
     names = sorted(p.callsign for p in points)
     assert names == ["SPOT WR4ITH (JS8)", "WR4ITH (JS8)"]
-    assert backend_module.cot_bridge.tick(points, now) == 2 and len(client.sent) == 2
+    assert core.cot_bridge.tick(points, now) == 2 and len(client.sent) == 2
 
     r = client.post("/api/cot/test").json()
     assert r["ok"] and ET.fromstring(client.sent[-1][0]).get("uid") == "JS8-Tracker.test"
 
 
 def test_api_test_needs_grid(client, backend_module):
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS["my_grid"] = ""
+    with core.STATUS_LOCK:
+        core.STATUS["my_grid"] = ""
     assert client.post("/api/cot/test").status_code == 409

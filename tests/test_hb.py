@@ -14,6 +14,7 @@ import tx
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
+import core
 
 NOW = datetime(2026, 12, 10, 23, 0, tzinfo=timezone.utc)
 
@@ -78,8 +79,8 @@ def fake_js8(backend_module, monkeypatch):
     js8 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     js8.bind(("127.0.0.1", 0))
     js8.settimeout(1)
-    monkeypatch.setattr(backend_module, "_js8_api_sock", ours)
-    monkeypatch.setattr(backend_module, "_js8_api_peer", {"addr": js8.getsockname(), "at": time.time()})
+    monkeypatch.setattr(core, "_js8_api_sock", ours)
+    monkeypatch.setattr(core, "_js8_api_peer", {"addr": js8.getsockname(), "at": time.time()})
     yield js8
     ours.close()
     js8.close()
@@ -87,10 +88,10 @@ def fake_js8(backend_module, monkeypatch):
 
 @pytest.fixture
 def client(backend_module, temp_db, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
-    monkeypatch.setattr(backend_module, "tx_pending", tx.PendingStore())
-    with backend_module.STATUS_LOCK:
-        backend_module.STATUS.update(my_call="KE8SWO", my_grid="EN82lk")
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(core, "tx_pending", tx.PendingStore())
+    with core.STATUS_LOCK:
+        core.STATUS.update(my_call="KE8SWO", my_grid="EN82lk")
     return TestClient(backend_module.app)
 
 

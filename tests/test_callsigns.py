@@ -11,6 +11,7 @@ from parsing import canonical_call, classify_line
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import clean_stations  # noqa: E402
+import core
 
 
 @pytest.mark.parametrize("token,expected", [
@@ -45,11 +46,11 @@ def test_hearing_extras_are_clean():
 
 
 def test_db_never_creates_junk_station(backend_module, temp_db, db_rows, monkeypatch):
-    monkeypatch.setattr(backend_module, "enqueue_lookup", lambda call: None)
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
     ev = ParsedEvent(id="x1", timestamp=utc_now(), raw_text="?", event_type="snr_report",
                      source_station="K9DGY", target_station="40M", group_name=None, snr=-3,
                      hearing_layer="reported", confidence="high", grid_in_text=None, parser_note=None)
-    backend_module.store_event(ev)
+    core.store_event(ev)
     assert [r["callsign"] for r in db_rows("SELECT callsign FROM stations")] == ["K9DGY"]
 
 
