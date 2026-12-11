@@ -326,6 +326,54 @@ def run_path(tx: tuple, rx: tuple, p: dict) -> dict:
     return res
 
 
+GOOD_REL = 50                  # "good" in the Prop tab table: decodable on at least half the days
+
+
+def summarize(rel: dict, hour: int, good: int = GOOD_REL) -> dict:
+    """One path's 24 h x band reliability -> what the Prop tab table shows.
+
+    now:  the best band at this UTC hour, and until when it stays good
+    next: the next good window that opens later (on any band), earliest first
+    peak: the best band and hour of the next 24 h, for when nothing is good
+    """
+    def r(b, k):
+        v = rel.get(b, [None] * 24)[(hour + k) % 24]
+        return v if v is not None else -1
+
+    bands = [b for b, _ in BANDS if b in rel]
+    out = {"now": None, "next": None, "peak": None}
+    if not bands:
+        return out
+    b0 = max(bands, key=lambda b: r(b, 0))
+    if r(b0, 0) >= 0:
+        k = 0
+        while k < 24 and r(b0, k) >= good:
+            k += 1
+        out["now"] = {"band": b0, "rel": r(b0, 0), "good": r(b0, 0) >= good,
+                      "until": (hour + k) % 24 if 0 < k < 24 else None}
+    best = None                                   # (start offset, -peak, band, end offset)
+    for b in bands:
+        k = 1
+        while k < 24:
+            if r(b, k) >= good and r(b, k - 1) < good:
+                e = k
+                while e < 24 and r(b, e) >= good:
+                    e += 1
+                cand = (k, -max(r(b, x) for x in range(k, e)), b, e)
+                if best is None or cand < best:
+                    best = cand
+                k = e
+            else:
+                k += 1
+    if best:
+        k, neg, b, e = best
+        out["next"] = {"band": b, "start": (hour + k) % 24, "end": (hour + e) % 24, "rel": -neg}
+    pk = max(((b, k) for b in bands for k in range(24)), key=lambda t: r(*t))
+    if r(*pk) >= 0:
+        out["peak"] = {"band": pk[0], "hour": (hour + pk[1]) % 24, "rel": r(*pk)}
+    return out
+
+
 class AreaQueue:
     """Background area runs, newest request first; results go to the disk cache."""
 

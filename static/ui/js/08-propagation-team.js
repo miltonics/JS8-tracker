@@ -96,6 +96,9 @@ function renderProp() {
     html += `<div class="prop-note">Nothing decoded in the last ${d.heard_minutes} minutes.</div>`;
   }
 
+  // Predicted paths per station (11-voacap.js fills it)
+  html += `<div id="prop-voa">${typeof voaTableHtml === 'function' ? voaTableHtml() : ''}</div>`;
+
   // Band guide (rule of thumb)
   if (d.band_guide.length) {
     const day = d.sun ? d.sun.is_day : null;
@@ -116,6 +119,7 @@ function renderProp() {
         <td class="stat-value ${_kClass(o.kp_max)}">${o.kp_max}</td></tr>`).join('') + `</table>`;
   }
   el.innerHTML = html;
+  if (typeof maybeFetchVoaTable === 'function') maybeFetchVoaTable();
 }
 
 async function setManualSolar() {

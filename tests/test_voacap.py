@@ -123,3 +123,56 @@ def test_config_and_path_endpoints(client, monkeypatch):
                         {"rel": {b: [50] * 24 for b, _ in voacap.BANDS}, "muf": [10.0] * 24})
     d = client.get("/api/voacap/path/w4cat").json()
     assert d["grid"] == "EL98" and d["rel"]["40m"][0] == 50 and seen["p"]["power_w"] == 100
+
+
+def _rel(**bands):
+    base = {b: [0] * 24 for b, _ in voacap.BANDS}
+    for b, spans in bands.items():
+        for h0, h1, v in spans:
+            for h in range(h0, h1):
+                base[b][h % 24] = v
+    return base
+
+
+def test_summarize_now_next_and_peak():
+    # 40m good 10-15Z, 20m good 14-18Z; at 11Z: 40m now until 15Z, next 20m 14-18Z
+    s = voacap.summarize(_rel(**{"40m": [(10, 15, 85)], "20m": [(14, 18, 92)], "80m": [(11, 12, 20)]}), 11)
+    assert s["now"] == {"band": "40m", "rel": 85, "good": True, "until": 15}
+    assert s["next"] == {"band": "20m", "start": 14, "end": 18, "rel": 92}
+    # nothing good: weak now, window wraps past midnight, peak reported
+    s = voacap.summarize(_rel(**{"80m": [(22, 27, 70)], "40m": [(20, 21, 30)]}), 20)
+    assert s["now"]["good"] is False and s["now"]["band"] == "40m"
+    assert s["next"] == {"band": "80m", "start": 22, "end": 3, "rel": 70}
+    assert s["peak"]["band"] == "80m"
+    # good all day: no until, no next window on that band
+    s = voacap.summarize(_rel(**{"40m": [(0, 24, 95)]}), 5)
+    assert s["now"]["until"] is None and s["next"] is None
+    # ties on start go to the stronger band
+    s = voacap.summarize(_rel(**{"30m": [(8, 10, 60)], "20m": [(8, 12, 90)]}), 6)
+    assert s["next"]["band"] == "20m"
+
+
+def test_paths_endpoint_team_then_heard(client, monkeypatch):
+    import db
+    now = datetime.now(timezone.utc).isoformat()
+    con = db.connect()
+    con.executemany("INSERT INTO stations (callsign, best_grid, last_heard_at) VALUES (?, ?, ?)",
+                    [("W4CAT", "EL98", now), ("K8ABC", "EN82", now), ("N0GRID", None, now)])
+    con.commit(); con.close()
+    monkeypatch.setattr(voacap, "run_path", lambda tx, rx, p:
+                        {"rel": _rel(**{"40m": [(0, 24, 80)]}), "muf": [10.0] * 24})
+    d = client.get("/api/voacap/paths").json()                 # empty team: auto falls back to heard
+    assert d["source"] == "heard" and d["team_size"] == 0
+    rows = {r["call"]: r for r in d["rows"]}
+    assert set(rows) == {"W4CAT", "K8ABC"}                     # no grid: not listed when heard
+    assert rows["W4CAT"]["now"]["band"] == "40m" and rows["W4CAT"]["km"] > 1000
+    assert rows["K8ABC"]["error"] == "same grid as yours"
+    con = db.connect()
+    con.executemany("INSERT INTO team_members (callsign, name, notes, added_at) VALUES (?, '', '', ?)",
+                    [("W4CAT", now), ("N0GRID", now)])
+    con.commit(); con.close()
+    d = client.get("/api/voacap/paths").json()
+    assert d["source"] == "team" and [r["call"] for r in d["rows"]] == ["N0GRID", "W4CAT"]
+    assert d["rows"][0]["error"] == "no grid known"
+    assert client.get("/api/voacap/paths?source=heard").json()["source"] == "heard"
+    assert client.get("/api/voacap/paths?source=bogus").status_code == 422

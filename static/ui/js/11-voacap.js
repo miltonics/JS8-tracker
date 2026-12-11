@@ -245,6 +245,80 @@ async function loadVoacapPath(call) {
     <div class="tac-meta" style="margin-top:3px;">UTC hours · ${escHtml(_voaParamsTxt(d.params))}</div>`;
 }
 
+// ── PROP TAB TABLE: best band now and the next good window per station ──
+let _voaTbl = null, _voaTblAt = 0, _voaTblKey = '', _voaTblBusy = false, _voaTblErr = '';
+const _hz = h => String(h).padStart(2, '0') + 'Z';
+
+function setVoaTableSource(src) {
+  _voa.tbl = src; _voaSave(); _voaTblAt = 0;
+  maybeFetchVoaTable(true);
+}
+
+// Called after renderProp; refetches every 5 min, on the UTC hour, or on demand
+async function maybeFetchVoaTable(force) {
+  const src = _voa.tbl || 'auto';
+  const key = src + ':' + new Date().getUTCHours();
+  if (_voaTblBusy || (!force && _voaTbl && key === _voaTblKey && Date.now() - _voaTblAt < 300000)) return;
+  _voaTblBusy = true;
+  if (force || !_voaTbl) renderVoaTable();
+  try {
+    const r = await fetch(`${API}/api/voacap/paths?source=${src}`);
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { _voaTbl = j; _voaTblErr = ''; }
+    else _voaTblErr = typeof j.detail === 'string' ? j.detail : 'No predictions';
+  } catch (e) { _voaTblErr = 'Could not reach the tracker.'; }
+  _voaTblBusy = false; _voaTblAt = Date.now(); _voaTblKey = key;
+  renderVoaTable();
+}
+
+function _voaCell(band, rel) {
+  const c = voaColor(rel);
+  return `<span class="voa-pill" style="${c ? `background:${c.replace(/[\d.]+\)$/, '0.55)')}` : ''}">${band} ${rel}%</span>`;
+}
+
+function voaTableHtml() {
+  const d = _voaTbl, src = _voa.tbl || 'auto';
+  const used = d ? d.source : (src === 'auto' ? '' : src);
+  const pill = (v, label) => `<span class="pill ${used === v ? 'active' : ''}" onclick="setVoaTableSource('${v}')">${label}</span>`;
+  let html = `<div class="tac-section-hdr"><span>Predicted paths (VOACAP)</span>
+    <span>${pill('team', `Team${d ? ' (' + d.team_size + ')' : ''}`)} ${pill('heard', 'Heard 6 h')}</span></div>`;
+  if (_voaTblErr) return html + `<div class="prop-note warn">${escHtml(_voaTblErr)}</div>`;
+  if (!d) return html + `<div class="prop-note">Calculating…</div>`;
+  if (!d.rows.length) {
+    return html + `<div class="prop-note">${d.source === 'team'
+      ? 'No team members yet: add some on the Team tab, or switch to Heard 6 h.'
+      : 'No stations with a known grid heard in the last 6 hours.'}</div>`;
+  }
+  const good = d.good_rel;
+  html += `<table class="prop-table voa-tbl"><tr><th>Station</th><th>Now (${_hz(d.utc_hour)})</th><th>Next ≥${good}%</th></tr>` +
+    d.rows.map(r => {
+      const who = `<span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(r.call)}')"
+        title="${r.km != null ? r.km.toLocaleString() + ' km' : ''}">${escHtml(r.call)}</span>
+        <span class="tac-meta">${escHtml(r.grid || '')}</span>`;
+      if (r.error) return `<tr><td>${who}</td><td colspan="2" class="tac-meta">${escHtml(r.error)}</td></tr>`;
+      const n = r.now;
+      const nowTxt = n && n.good
+        ? `${_voaCell(n.band, n.rel)}${n.until != null ? ` <span class="tac-meta">to ${_hz(n.until)}</span>` : ' <span class="tac-meta">all day</span>'}`
+        : `<span class="tac-meta">none${n && n.rel >= 10 ? ` (best ${n.band} ${n.rel}%)` : ''}</span>`;
+      const x = r.next;
+      const nextTxt = x
+        ? `${_voaCell(x.band, x.rel)} <span class="tac-meta">${String(x.start).padStart(2, '0')}–${_hz(x.end)}</span>`
+        : (n && n.good ? '<span class="tac-meta">—</span>'
+          : `<span class="tac-meta">none in 24 h${r.peak && r.peak.rel >= 10 ? `; best ${r.peak.band} ${r.peak.rel}% at ${_hz(r.peak.hour)}` : ''}</span>`);
+      return `<tr><td>${who}</td><td>${nowTxt}</td><td>${nextTxt}</td></tr>`;
+    }).join('') + `</table>`;
+  html += `<div class="prop-note">Monthly prediction from ${escHtml(d.my_grid)}: ${escHtml(_voaParamsTxt(d.params))}. % is the chance your signal is decodable there. Hover a call for the distance, click it for the 24 h chart.</div>`;
+  return html;
+}
+
+function renderVoaTable() {
+  const el = document.getElementById('prop-voa');
+  if (el) el.innerHTML = voaTableHtml();
+}
+
+// The Prop tab may have drawn before this file loaded
+if (typeof _tacTab !== 'undefined' && _tacTab === 'prop') maybeFetchVoaTable();
+
 // ── SETTINGS ROW ───────────────────────────────────────────
 async function fetchVoaSettings() {
   const info = await fetchVoaInfo();

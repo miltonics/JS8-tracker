@@ -1,11 +1,11 @@
-"""HF predictions (voacapl): the map layer and the station card's path chart.
+"""HF predictions (voacapl): the map layer, the station card's path chart and the Prop tab table.
 
 Nothing here transmits or changes JS8Call; these are tracker settings and
 calculations only.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -132,3 +132,52 @@ def api_voacap_path(callsign: str) -> dict:
     return {"call": call, "grid": their, "my_grid": grid, "params": _public(p),
             "bands": [b for b, _ in voacap.BANDS], "rel": res["rel"], "muf": res["muf"],
             "utc_hour": datetime.now(timezone.utc).hour}
+
+
+@router.get("/api/voacap/paths")
+def api_voacap_paths(source: str = Query("auto", pattern="^(auto|team|heard)$"),
+                     hours: int = Query(6, ge=1, le=168), limit: int = Query(20, ge=1, le=50)) -> dict:
+    """The Prop tab table: best band now and the next good window, per station.
+
+    source=team uses the team roster; heard uses stations heard in the last
+    `hours`; auto is team when the roster has anyone, else heard.
+    """
+    grid, tx = _ready_or_raise()
+    now = datetime.now(timezone.utc)
+    p = _params(now)
+    if p["ssn"] is None:
+        raise HTTPException(503, "no sunspot number available")
+    with core.STATUS_LOCK:
+        my_call = (core.STATUS.get("my_call") or core.MYCALL or "").upper()
+    con = db.connect()
+    try:
+        team = con.execute("""SELECT t.callsign, s.best_grid, s.last_heard_at FROM team_members t
+                              LEFT JOIN stations s ON s.callsign = t.callsign ORDER BY t.callsign""").fetchall()
+        used = source if source != "auto" else ("team" if team else "heard")
+        if used == "team":
+            rows = team
+        else:
+            cutoff = (now - timedelta(hours=hours)).isoformat()
+            rows = con.execute("""SELECT callsign, best_grid, last_heard_at FROM stations
+                                  WHERE last_heard_at >= ? AND best_grid IS NOT NULL AND best_grid != ''
+                                  AND callsign != ? ORDER BY last_heard_at DESC LIMIT ?""",
+                               (cutoff, my_call, limit)).fetchall()
+    finally:
+        con.close()
+    out = []
+    for call, their, last in rows:
+        row = {"call": call, "grid": their or None, "last_heard_at": last, "km": None}
+        rx = geo.grid_to_latlon(their) if their else None
+        if not rx:
+            row["error"] = "no grid known"
+        elif abs(rx[0] - tx[0]) < 0.05 and abs(rx[1] - tx[1]) < 0.05:
+            row["error"] = "same grid as yours"
+        else:
+            row["km"] = round(spaceweather._km(tx, rx))
+            try:
+                row.update(voacap.summarize(voacap.run_path(tx, rx, p)["rel"], now.hour))
+            except Exception as exc:              # noqa: BLE001
+                row["error"] = str(exc)
+        out.append(row)
+    return {"source": used, "team_size": len(team), "hours": hours, "my_grid": grid, "utc_hour": now.hour,
+            "good_rel": voacap.GOOD_REL, "params": _public(p), "rows": out}

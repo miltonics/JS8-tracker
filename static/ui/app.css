@@ -1669,4 +1669,9 @@ table.prop-table td.now { background: var(--bg2); }
 .voa-h { flex: 1; text-align: left; color: var(--text-mute); min-width: 0; overflow: visible; white-space: nowrap; }
 .voa-h.now { color: #c084fc; }
 .voa-c { flex: 1; height: 10px; background: rgba(255,255,255,0.04); min-width: 0; }
+.voa-pill { display: inline-block; padding: 0 4px; border-radius: 2px; color: var(--text); background: rgba(255,255,255,0.06); }
+.voa-tbl td { padding: 2px 4px; white-space: nowrap; }
+.voa-tbl th { padding: 2px 4px; }
+.voa-pill { white-space: nowrap; }
+.tac-section-hdr .pill { padding: 0 6px; font-size: var(--fs-xs); cursor: pointer; }
 .voa-c.now { outline: 1px solid #c084fc; outline-offset: -1px; }
