@@ -1675,3 +1675,4 @@ table.prop-table td.now { background: var(--bg2); }
 .voa-pill { white-space: nowrap; }
 .tac-section-hdr .pill { padding: 0 6px; font-size: var(--fs-xs); cursor: pointer; }
 .voa-c.now { outline: 1px solid #c084fc; outline-offset: -1px; }
+.tx-item.qsy-over { opacity: 0.5; }

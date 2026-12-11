@@ -48,6 +48,7 @@ Rule still applies: nothing is transmitted, no frequency changed and nothing pos
 - [x] 20. Backup and restore (v0.9.14, ./js8t-backup): one command to save and restore the database and station_config.json (database is about 160 MB)
 - [x] 21. Code split: UI into separate JS and CSS files, backend ingest and API into separate modules, keeping all tests passing (v0.9.15)
 - [x] 22. VOACAP overlay via et-voacap (carried over from item 7) (v0.9.16: map layer + station card path chart; v0.9.17: Prop tab table)
+- [x] 23. One-off net dates (v0.9.18, QSY: "Or once" date instead of weekdays)
 
 ## Still to do on the air
 

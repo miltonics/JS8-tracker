@@ -67,6 +67,12 @@ def api_nets_plan_save(body: dict) -> dict:
     con = db.connect()
     try:
         cur = con.cursor()
+        if p["on_date"]:                  # a new or moved one-off must still be ahead
+            old = cur.execute("SELECT on_date, start_utc FROM net_plans WHERE id = ?",
+                              (int(body.get("id") or 0),)).fetchone()
+            if (not old or tuple(old) != (p["on_date"], p["start_utc"])) and \
+                    nets.one_off_over(p, datetime.now(timezone.utc)):
+                raise HTTPException(status_code=422, detail=f"{p['on_date']} {p['start_utc']}Z has already passed")
         if body.get("id"):
             cur.execute(f"UPDATE net_plans SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?",
                         [p[c] for c in cols] + [int(body["id"])])

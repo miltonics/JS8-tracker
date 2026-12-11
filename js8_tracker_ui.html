@@ -3,7 +3,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.17">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.18">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -627,6 +627,8 @@
           <div class="tx-row"><label class="tx-lbl">Offset Hz</label><input class="tac-input" id="qsy-offset" type="number" placeholder="leave" style="width:70px;">
             <label class="tx-lbl">Speed</label><select class="tac-input" id="qsy-speed"><option value="">leave</option><option>SLOW</option><option>NORMAL</option><option>FAST</option><option>TURBO</option><option>ULTRA</option></select></div>
           <div class="tx-row"><label class="tx-lbl">Days</label><span id="qsy-days"></span></div>
+          <div class="tx-row"><label class="tx-lbl">Or once</label><input class="tac-input" id="qsy-date" type="date" style="width:140px;" onchange="qsyDateChanged()" title="A one-off net on this date only (UTC date); the days above are then ignored">
+            <span class="tac-meta">UTC, blank = weekly</span></div>
           <div class="tx-row"><label class="tx-lbl">Start UTC</label><input class="tac-input" id="qsy-start" placeholder="HH:MM, blank = by hand" style="width:140px;">
             <label class="tx-lbl">Length min</label><input class="tac-input" id="qsy-duration" type="number" placeholder="stay" style="width:60px;"></div>
           <div class="tx-row"><label class="tx-lbl">Heartbeat</label><input class="tac-input" id="qsy-hb" type="number" placeholder="none" style="width:60px;"> <span class="tac-meta">min (asks each time)</span></div>
@@ -721,16 +723,16 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.17"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.17"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.17"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.17"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.17"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.17"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.17"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.17"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.17"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.17"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.17"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.18"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.18"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.18"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.18"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.18"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.18"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.18"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.18"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.18"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.18"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.18"></script>
 </body>
 </html>

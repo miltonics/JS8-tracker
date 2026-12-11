@@ -216,11 +216,13 @@ function renderNets() {
       </div></div>` : '';
   document.getElementById('qsy-count').textContent = d.plans.length || '';
   document.getElementById('qsy-list').innerHTML = d.plans.length ? d.plans.map(p => {
+    const when = p.on_date ? `once ${_qsyDate(p.on_date)}`
+      : (p.days.split(',').length === 7 ? 'daily' : p.days.toLowerCase().replace(/,/g, ' '));
     const sched = p.start_utc
-      ? `${p.days.split(',').length === 7 ? 'daily' : p.days.toLowerCase().replace(/,/g, ' ')} ${p.start_utc}Z${p.duration_min ? ' for ' + p.duration_min + ' min' : ''}`
+      ? `${when} ${p.start_utc}Z${p.duration_min ? ' for ' + p.duration_min + ' min' : ''}${p.over ? ' · over' : ''}`
       : 'by hand';
     const isOn = s && s.plan_id === p.id;
-    return `<div class="tx-item"><div class="tx-row" style="margin:0;">
+    return `<div class="tx-item${p.over ? ' qsy-over' : ''}"><div class="tx-row" style="margin:0;">
         <b>${escHtml(p.name)}</b>${p.group_name ? ` <span class="event-call grp">${escHtml(p.group_name)}</span>` : ''}
         <span class="tac-meta">${escHtml(p.dial_mhz)} ${escHtml(p.band || '')}${p.offset_hz != null ? ' · ' + p.offset_hz + ' Hz' : ''}${p.speed_name ? ' · ' + escHtml(p.speed_name) : ''}</span>
         ${isOn ? '<span class="team-reach recent">on now</span>' : ''}
@@ -228,12 +230,24 @@ function renderNets() {
           <button class="tac-btn tx-go" onclick="prepareNet(${p.id}, 'switch')">Switch</button>
           <button class="tac-btn" onclick="editNetPlan(${p.id})">Edit</button>
           <button class="tac-btn" onclick="deleteNetPlan(${p.id})">Delete</button></span></div>
-      <div class="tac-meta">${escHtml(sched)}${p.next_start ? ' · next ' + escHtml(new Date(p.next_start).toUTCString().slice(0, 22)) + 'Z' : ''}${p.heartbeat_min ? ' · heartbeat every ' + p.heartbeat_min + ' min' : ''}${p.quiet ? ' · 🔇 quiet during the net' : ''}${p.notes ? ' · ' + escHtml(p.notes) : ''}</div></div>`;
+      <div class="tac-meta">${escHtml(sched)}${p.next_start && !p.on_date ? ' · next ' + escHtml(new Date(p.next_start).toUTCString().slice(0, 22)) + 'Z' : ''}${p.heartbeat_min ? ' · heartbeat every ' + p.heartbeat_min + ' min' : ''}${p.quiet ? ' · 🔇 quiet during the net' : ''}${p.notes ? ' · ' + escHtml(p.notes) : ''}</div></div>`;
   }).join('') : '<div class="tac-meta" style="padding:4px 0;">No nets yet. Add one below.</div>';
   const daysEl = document.getElementById('qsy-days');
   if (!daysEl.children.length) {
     daysEl.innerHTML = QSY_DAYS.map(dd => `<label class="tac-meta" style="margin-right:4px;"><input type="checkbox" class="qsy-day" value="${dd}" checked>${dd.slice(0, 2)}</label>`).join('');
   }
+}
+
+function _qsyDate(iso) {          // '2026-12-19' -> 'Sat 19 Dec 2026'
+  const d = new Date(iso + 'T00:00:00Z');
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace(/,/g, '');
+}
+
+// A date makes it a one-off: the weekday boxes no longer apply
+function qsyDateChanged() {
+  const once = !!document.getElementById('qsy-date').value;
+  document.querySelectorAll('.qsy-day').forEach(c => { c.disabled = once; });
+  document.getElementById('qsy-days').style.opacity = once ? 0.4 : '';
 }
 
 function qsyUseRig() {
@@ -244,11 +258,12 @@ function qsyUseRig() {
 }
 
 function resetNetForm() {
-  ['qsy-id', 'qsy-name', 'qsy-group', 'qsy-dial', 'qsy-offset', 'qsy-start', 'qsy-duration', 'qsy-hb', 'qsy-notes']
+  ['qsy-id', 'qsy-name', 'qsy-group', 'qsy-dial', 'qsy-offset', 'qsy-date', 'qsy-start', 'qsy-duration', 'qsy-hb', 'qsy-notes']
     .forEach(id => document.getElementById(id).value = '');
   document.getElementById('qsy-speed').value = '';
   document.getElementById('qsy-quiet').checked = false;
   document.querySelectorAll('.qsy-day').forEach(c => c.checked = true);
+  qsyDateChanged();
   document.getElementById('qsy-form-title').textContent = 'Add a net';
 }
 
@@ -262,6 +277,8 @@ function editNetPlan(id) {
   document.getElementById('qsy-offset').value = p.offset_hz ?? '';
   document.getElementById('qsy-speed').value = p.speed_name ? p.speed_name.toUpperCase() : '';
   document.querySelectorAll('.qsy-day').forEach(c => c.checked = p.days.split(',').includes(c.value));
+  document.getElementById('qsy-date').value = p.on_date || '';
+  qsyDateChanged();
   document.getElementById('qsy-start').value = p.start_utc || '';
   document.getElementById('qsy-duration').value = p.duration_min ?? '';
   document.getElementById('qsy-hb').value = p.heartbeat_min ?? '';
@@ -281,6 +298,7 @@ async function saveNetPlan() {
     offset_hz: document.getElementById('qsy-offset').value,
     speed: document.getElementById('qsy-speed').value,
     days: [...document.querySelectorAll('.qsy-day')].filter(c => c.checked).map(c => c.value),
+    on_date: document.getElementById('qsy-date').value || null,
     start_utc: document.getElementById('qsy-start').value,
     duration_min: document.getElementById('qsy-duration').value,
     heartbeat_min: document.getElementById('qsy-hb').value,

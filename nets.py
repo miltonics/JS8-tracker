@@ -52,6 +52,7 @@ def init_schema(cur: sqlite3.Cursor) -> None:
             offset_hz INTEGER,
             speed INTEGER,
             days TEXT NOT NULL DEFAULT 'MON,TUE,WED,THU,FRI,SAT,SUN',
+            on_date TEXT,                  -- 'YYYY-MM-DD' (UTC): a one-off net on that date only; days ignored
             start_utc TEXT,                -- 'HH:MM', NULL = switch by hand only
             duration_min INTEGER,          -- NULL = stay until something else
             heartbeat_min INTEGER,         -- NULL = no heartbeat prompts
@@ -64,6 +65,8 @@ def init_schema(cur: sqlite3.Cursor) -> None:
     cols = {r[1] for r in cur.execute("PRAGMA table_info(net_plans)")}
     if "quiet" not in cols:
         cur.execute("ALTER TABLE net_plans ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0")
+    if "on_date" not in cols:
+        cur.execute("ALTER TABLE net_plans ADD COLUMN on_date TEXT")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS net_session (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -111,6 +114,8 @@ def validate_plan(p: dict) -> dict:
     if isinstance(days, str):
         days = [d for d in days.split(",") if d]
     days = [d.strip().upper()[:3] for d in days]
+    if p.get("on_date"):
+        days = DAYS                       # one-off: the date decides (checked below)
     if not days or any(d not in DAYS for d in days):
         raise NetError("pick at least one day")
     start = (p.get("start_utc") or "").strip() or None
@@ -119,6 +124,14 @@ def validate_plan(p: dict) -> dict:
         if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
             raise NetError("start must be HH:MM in UTC")
         start = f"{int(m.group(1)):02d}:{m.group(2)}"
+    on_date = (str(p.get("on_date") or "")).strip() or None
+    if on_date:
+        try:
+            on_date = datetime.strptime(on_date, "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            raise NetError("date must be YYYY-MM-DD")
+        if not start:
+            raise NetError("a one-off net needs a start time (HH:MM UTC)")
 
     def opt_int(key, lo, hi, label):
         v = p.get(key)
@@ -130,7 +143,7 @@ def validate_plan(p: dict) -> dict:
         return v
     return {
         "name": name, "group_name": group, "dial_hz": dial, "offset_hz": offset, "speed": speed,
-        "days": ",".join(d for d in DAYS if d in days), "start_utc": start,
+        "days": ",".join(d for d in DAYS if d in days), "on_date": on_date, "start_utc": start,
         "duration_min": opt_int("duration_min", 5, 24 * 60, "duration"),
         "heartbeat_min": opt_int("heartbeat_min", 10, 24 * 60, "heartbeat"),
         "notes": (str(p.get("notes") or "").strip() or None),
@@ -146,6 +159,9 @@ def occurrence(plan: dict, now: datetime, which: str = "last") -> Optional[datet
     if not plan.get("start_utc"):
         return None
     hh, mm = (int(x) for x in plan["start_utc"].split(":"))
+    if plan.get("on_date"):                                   # one-off: that date only
+        t = datetime.fromisoformat(plan["on_date"]).replace(hour=hh, minute=mm, tzinfo=timezone.utc)
+        return t if ((t <= now) if which == "last" else (t > now)) else None
     days = set(plan["days"].split(","))
     base = now.astimezone(timezone.utc).replace(hour=hh, minute=mm, second=0, microsecond=0)
     rng = range(0, -8, -1) if which == "last" else range(0, 8)
@@ -249,16 +265,26 @@ def note_heartbeat(cur: sqlite3.Cursor, now: datetime) -> None:
 
 
 def plan_rows(cur: sqlite3.Cursor) -> list[dict]:
-    cur.execute("SELECT * FROM net_plans ORDER BY start_utc IS NULL, start_utc, name")
+    cur.execute("SELECT * FROM net_plans ORDER BY start_utc IS NULL, on_date IS NOT NULL, on_date, start_utc, name")
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def one_off_over(p: dict, now: datetime) -> bool:
+    """A one-off net whose date and time have passed (and its asking window with them)."""
+    t = occurrence(p, now, "last") if p.get("on_date") else None
+    if t is None:
+        return False
+    window = timedelta(minutes=p["duration_min"]) if p.get("duration_min") else DUE_GRACE
+    return now - t > min(window, DUE_GRACE * 4)
 
 
 def plan_summary(p: dict, now: datetime) -> dict:
     nxt = occurrence(p, now, "next")
     return {**p, "band": ham_band(p["dial_hz"]), "dial_mhz": fmt_mhz(p["dial_hz"]),
             "speed_name": SPEED_NAMES.get(p["speed"]) if p.get("speed") is not None else None,
-            "next_start": nxt.isoformat() if nxt and p.get("enabled") else None}
+            "next_start": nxt.isoformat() if nxt and p.get("enabled") else None,
+            "over": one_off_over(p, now)}
 
 
 # ---- Manual frequency change (click the frequency under your callsign) ----

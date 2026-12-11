@@ -246,3 +246,44 @@ def test_recent_list_keeps_newest(cur):
     nets.remember_freq(cur, 7_000_000, t0 + timedelta(hours=1))      # used again: back to the top
     got = [r["dial_hz"] for r in nets.recent_freqs(cur)]
     assert len(got) == nets.RECENT_KEEP and got[0] == 7_000_000
+
+
+def test_one_off_date():
+    p = nets.validate_plan({**GHOST, "days": [], "on_date": "2026-12-19", "start_utc": "14:00"})
+    assert p["on_date"] == "2026-12-19" and p["days"] == ",".join(nets.DAYS)
+    with pytest.raises(nets.NetError):
+        nets.validate_plan({**GHOST, "on_date": "2026-12-19", "start_utc": None})     # needs a time
+    with pytest.raises(nets.NetError):
+        nets.validate_plan({**GHOST, "on_date": "19/12/2026"})
+    assert nets.validate_plan({**GHOST, "on_date": ""})["on_date"] is None           # blank = weekly
+    one = plan(on_date="2026-12-19", start_utc="14:00", days=p["days"])
+    start = datetime(2026, 12, 19, 14, 0, tzinfo=timezone.utc)
+    assert nets.occurrence(one, NOW, "next") == start and nets.occurrence(one, NOW, "last") is None
+    assert nets.due_switch(one, NOW) is None
+    assert nets.due_switch(one, start + timedelta(minutes=5)) == start
+    assert nets.occurrence(one, start + timedelta(days=7), "next") is None          # never again
+    assert not nets.one_off_over(one, start + timedelta(minutes=30))                 # 60 min net: still asking
+    assert nets.one_off_over(one, start + timedelta(minutes=61))
+    assert nets.plan_summary(one, start + timedelta(days=1))["next_start"] is None
+    assert nets.plan_summary(one, start + timedelta(days=1))["over"] is True
+    assert nets.plan_summary(plan(), NOW)["over"] is False                           # weekly nets never are
+
+
+def test_one_off_api(client):
+    soon = (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat()
+    past = (datetime.now(timezone.utc) - timedelta(days=2)).date().isoformat()
+    pid = _add(client, on_date=soon, start_utc="14:00", days=[])
+    d = client.get("/api/nets/plans").json()["plans"][0]
+    assert d["on_date"] == soon and d["next_start"].startswith(soon + "T14:00") and d["over"] is False
+    r = client.post("/api/nets/plans", json={**GHOST, "on_date": past, "start_utc": "14:00"})
+    assert r.status_code == 422 and "passed" in r.json()["detail"]
+    import db
+    con = db.connect()
+    con.execute("UPDATE net_plans SET on_date = ? WHERE id = ?", (past, pid))       # it has happened
+    con.commit(); con.close()
+    assert client.get("/api/nets/plans").json()["plans"][0]["over"] is True
+    # editing the notes of a past one-off is fine; moving it to another past date is not
+    assert client.post("/api/nets/plans", json={**GHOST, "id": pid, "on_date": past, "start_utc": "14:00",
+                                                "notes": "done"}).status_code == 200
+    assert client.post("/api/nets/plans", json={**GHOST, "id": pid, "on_date": past, "start_utc": "15:00"}).status_code == 422
+    assert client.post("/api/nets/plans", json={**GHOST, "id": pid, "on_date": None}).status_code == 200  # back to weekly
