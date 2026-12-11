@@ -61,6 +61,7 @@ import mcforms
 import netlog
 import quiet
 import tilecache
+import health
 import alltxt
 import geo
 import spaceweather
@@ -114,7 +115,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.11"
+BUILD_TAG = "js8-tracker-0.9.13"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -3198,6 +3199,65 @@ def tile(z: int, x: int, y: int) -> Response:
     if data is None:
         return Response(status_code=404)
     return Response(content=data, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+def _file_info(path) -> dict:
+    p = Path(path)
+    try:
+        st = p.stat()
+        return {"path": str(p), "exists": True, "size": st.st_size, "age": time.time() - st.st_mtime}
+    except OSError:
+        return {"path": str(p), "exists": False}
+
+
+@app.get("/api/health")
+def api_health() -> dict:
+    """Everything the tracker depends on, checked now. Read only."""
+    import shutil
+    now = datetime.now(timezone.utc)
+    snap: dict = {"link": js8call_link(), "rig": rig_state(), "build": BUILD_TAG}
+    with STATUS_LOCK:
+        snap["last_event_at"] = STATUS.get("last_event_at")
+        rig_at = STATUS.get("rig_read_at")
+        snap["lookup_hits"] = STATUS.get("lookup_hits", 0)
+        snap["lookup_errors"] = STATUS.get("lookup_errors", 0)
+    snap["rig_read_age"] = time.time() - rig_at if rig_at else None
+    snap["lookup_queue"] = _lookup_queue.qsize()
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        snap["decodes_10m"] = cur.execute("SELECT COUNT(*) FROM events WHERE timestamp >= ?",
+                                          ((now - timedelta(minutes=10)).isoformat(),)).fetchone()[0]
+        snap["decodes_60m"] = cur.execute("SELECT COUNT(*) FROM events WHERE timestamp >= ?",
+                                          ((now - timedelta(minutes=60)).isoformat(),)).fetchone()[0]
+        last = cur.execute("SELECT MAX(timestamp) FROM events").fetchone()[0]
+        if last and (not snap["last_event_at"] or last > snap["last_event_at"]):
+            snap["last_event_at"] = last           # survives a tracker restart
+        sess = nets.get_session(cur)
+        if sess:
+            r = cur.execute("SELECT name, dial_hz FROM net_plans WHERE id = ?", (sess["plan_id"],)).fetchone()
+            if r:
+                snap["session"] = {"plan_name": r[0], "plan_dial_hz": r[1]}
+        snap["space_weather"] = spaceweather.current(cur, now)
+        snap["quiet"] = quiet.state(cur)
+        act = netlog.active(cur)
+        if act:
+            snap["netlog"] = {"group": act["group"], "count": netlog.checkins(cur, act, _tx_context()[0], now)["count"]}
+    finally:
+        con.close()
+    snap["alltxt"] = _file_info(alltxt.DEFAULT_PATH)
+    snap["directed"] = _file_info(mcforms.DIRECTED_PATH)
+    snap["coverage"] = _coverage_state.get("last") or {}
+    snap["dt"] = health.decode_dt(Path(alltxt.DEFAULT_PATH), now)
+    snap["ntp"] = health.ntp_synced()
+    snap["tiles"] = {k: v for k, v in tilecache.stats().items() if k in ("tiles", "bytes", "online")}
+    try:
+        snap["db_bytes"] = Path(db.DB_PATH).stat().st_size
+        snap["disk_free"] = shutil.disk_usage(Path(db.DB_PATH).resolve().parent).free
+    except OSError:
+        pass
+    snap["uptime_s"] = (now - datetime.fromisoformat(STARTED_AT)).total_seconds()
+    return health.evaluate(snap, now)
 
 
 @app.get("/api/tiles")

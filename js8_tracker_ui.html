@@ -324,6 +324,16 @@ button:disabled { cursor: not-allowed; }
 .snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
 .snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
 
+/* Health */
+.hc-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #667; margin-right: 4px; vertical-align: 0; }
+.hc-dot.ok { background: #2ecc71; } .hc-dot.info { background: #5dade2; } .hc-dot.warn { background: #f1c40f; } .hc-dot.err { background: #e74c3c; }
+.hc-row { display: flex; gap: 8px; padding: 5px 0; border-bottom: 1px solid rgba(128,128,128,0.15); font-size: var(--fs-sm); align-items: baseline; }
+.hc-row .hc-dot { flex: none; position: relative; top: 1px; }
+.hc-name { color: var(--text); font-weight: 600; min-width: 150px; }
+.hc-detail { color: var(--text-mute); flex: 1; }
+.hc-fix { color: #e0a030; font-size: 11px; margin-top: 2px; }
+.hc-row.err .hc-name { color: #ff8090; }
+
 /* Quiet mode */
 .quiet-bar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 4px 6px; margin: 2px 0 6px; border: 1px solid var(--border); border-radius: 3px; font-size: 11px; }
 .quiet-bar.is-quiet { border-color: #8e6bd8; background: rgba(142,107,216,0.10); }
@@ -1685,6 +1695,10 @@ table.prop-table td.now { background: var(--bg2); }
         <span class="stat-label">Solar</span>
         <span class="stat-value" id="s-solar">—</span>
       </div>
+      <div class="stat-block" id="s-health-block" style="cursor:pointer;" onclick="openHealthTab()" title="Health: JS8Call, decodes, rig vs net plan, clock, logs, disk. Click for details.">
+        <span class="stat-label">Health</span>
+        <span class="stat-value" id="s-health"><span class="hc-dot"></span>…</span>
+      </div>
       <div class="stat-block" id="s-watch-block" style="cursor:pointer;" onclick="openWatchTab()" title="Watchlist: callsigns, groups and keywords. Click for the Watch tab.">
         <span class="stat-label">Watch</span>
         <span class="stat-value" id="s-watch">—</span>
@@ -2058,6 +2072,7 @@ table.prop-table td.now { background: var(--bg2); }
       <div class="tac-tab" data-group="mine"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
       <div class="tac-tab" data-group="mine"        data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
       <div class="tac-tab" data-group="mine"        data-tactab="watch"   onclick="switchTacTab('watch')" title="Watchlist: callsigns, groups and keywords, and when they were heard">Watch <span id="watch-badge" class="tac-badge emerg hidden">0</span></div>
+      <div class="tac-tab" data-group="mine" data-tactab="health" onclick="switchTacTab('health')" title="Health check: is everything the tracker needs working?">Health <span id="health-badge" class="tac-badge hidden">!</span></div>
       <div class="tac-tab" data-group="prop"        data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
       <div class="tac-tab" data-group="prop"        data-tactab="coverage" onclick="switchTacTab('coverage')" title="Who hears you and who you hear: per station, grid and hour, both directions">Coverage</div>
     </div>
@@ -2158,6 +2173,14 @@ table.prop-table td.now { background: var(--bg2); }
         <div id="watch-hits"><div class="tac-meta">Nothing yet.</div></div>
         <div class="tac-meta" style="margin-top:6px;">Callsigns match as sender, recipient or anywhere in the text (with or without /P-style suffixes); keywords match whole words. Only live traffic alerts; your own transmissions don't.</div>
       </div>
+    </div>
+    <div class="tac-view" id="tac-view-health">
+      <div class="tac-toolbar">
+        <span class="tac-meta" id="health-sum">Checking…</span>
+        <span style="margin-left:auto;"></span>
+        <button class="tac-btn" onclick="fetchHealth(true)" title="Check again now">↻ Check now</button>
+      </div>
+      <div id="health-body" style="flex:1;overflow-y:auto;padding:4px 8px;"></div>
     </div>
     <div class="tac-view" id="tac-view-netlog">
       <div id="netlog-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
@@ -2883,7 +2906,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.12";
+const UI_VERSION = "0.9.13";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4675,6 +4698,7 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'send') { await fetchSnrRecent(); await fetchReplies(); }
     if (forceAll || _tacTab === 'coverage') await fetchCoverage();
     if (forceAll || _tacTab === 'forms') await fetchForms();
+    if (_tacTab === 'health') await fetchHealth(true);
     await fetchNetLog();
     await fetchWatch();
   } catch (e) {}
@@ -5277,6 +5301,43 @@ async function exportNetLog(id, action) {
     _flashButton(btn, 'Saved', 'done');
   } catch (e) { _flashButton(btn, 'Failed', 'err'); }
 }
+
+// ── HEALTH CHECK ───────────────────────────────────────────
+let _health = null;
+
+function openHealthTab() {
+  if (!_settings.panelsVisible.tactical) {
+    _settings.panelsVisible.tactical = true;
+    _applyPanelVisible('tactical', true);
+  }
+  switchTacTab('health');
+}
+
+async function fetchHealth(force) {
+  try { const r = await fetch(`${API}/api/health`); if (!r.ok) return; _health = await r.json(); } catch (e) {
+    _health = { overall: 'err', checks: [{ id: 'tracker', name: 'Tracker', state: 'err', detail: 'the page cannot reach the tracker', fix: 'Is js8_tracker_backend.py running? (start_radio.sh)' }] };
+  }
+  const d = _health;
+  const bad = d.checks.filter(c => c.state === 'err' || c.state === 'warn');
+  const label = { ok: 'OK', info: 'OK', warn: 'Check', err: 'Problem' }[d.overall];
+  document.getElementById('s-health').innerHTML = `<span class="hc-dot ${d.overall}"></span>${label}`;
+  document.getElementById('s-health-block').title = bad.length
+    ? bad.map(c => `${c.state === 'err' ? '✖' : '⚠'} ${c.name}: ${c.detail}`).join('\n') + '\nClick for details.'
+    : 'Everything checked is working. Click for details.';
+  const badge = document.getElementById('health-badge');
+  badge.textContent = bad.length; badge.classList.toggle('hidden', !bad.length); badge.classList.toggle('emerg', d.overall === 'err');
+  if (_tacTab !== 'health' && !force) return;
+  document.getElementById('health-sum').textContent = (bad.length ? `${bad.length} need attention` : 'All good')
+    + (d.at ? ` · checked ${fmtTime(d.at)}` : '') + (d.build ? ` · ${d.build}` : '')
+    + (d.uptime_s ? ` · up ${d.uptime_s < 5400 ? Math.round(d.uptime_s / 60) + ' min' : (d.uptime_s / 3600).toFixed(1) + ' h'}` : '');
+  const order = { err: 0, warn: 1, info: 2, ok: 3 };
+  document.getElementById('health-body').innerHTML = [...d.checks].sort((a, b) => order[a.state] - order[b.state]).map(c => `
+    <div class="hc-row ${c.state}"><span class="hc-dot ${c.state}" title="${c.state}"></span>
+      <span class="hc-name">${escHtml(c.name)}</span>
+      <span class="hc-detail">${escHtml(c.detail)}${c.fix && c.state !== 'ok' ? `<div class="hc-fix">→ ${escHtml(c.fix)}</div>` : ''}</span></div>`).join('');
+}
+fetchHealth();
+setInterval(fetchHealth, 30000);
 
 // ── QUIET MODE (JS8Call auto reply / HB networking off during a net) ──
 let _quiet = null;
