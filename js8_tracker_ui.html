@@ -3,7 +3,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.15">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.16">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -241,6 +241,16 @@
         <button class="settings-input" onclick="clearTiles()" style="cursor:pointer;">Clear</button>
       </div>
     </div>
+    <div class="settings-row" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
+      <span class="settings-label" title="Used by the VOA map layer and the station card's predicted path. Power is what your radio puts out; 20% is taken off for feed line, as et-voacap does. Antennas are assumed isotropic.">Predictions</span>
+      <div class="settings-control" style="gap:4px;flex-wrap:wrap;">
+        <input class="settings-input" id="voa-power" type="number" min="0.1" max="1500" step="any" style="width:60px;" title="Transmit power, watts"> W
+        <select class="settings-input" id="voa-noise" title="Man-made noise where you are"></select>
+        <select class="settings-input" id="voa-mode" title="JS8 speed sets the SNR needed (Slow 10, Normal 14, Fast 19, Turbo 24 dB-Hz)"></select>
+        <button class="settings-input" onclick="saveVoaSettings()" style="cursor:pointer;">Save</button>
+      </div>
+    </div>
+    <div class="settings-row"><span class="settings-label"></span><span class="tac-meta" id="voa-stat">…</span></div>
     <div class="settings-row" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
       <span class="settings-label" title="Send located reports to ATAK, WinTAK or iTAK as Cursor-on-Target points">ATAK (CoT) out</span>
       <div class="settings-control">
@@ -711,15 +721,16 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.15"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.15"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.15"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.15"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.15"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.15"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.15"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.15"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.15"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.15"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.16"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.16"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.16"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.16"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.16"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.16"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.16"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.16"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.16"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.16"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.16"></script>
 </body>
 </html>

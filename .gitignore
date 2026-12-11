@@ -22,3 +22,5 @@ station_config.json
 cot_config.json
 tile_cache/
 backups/
+voacap_cache/
+voacap_config.json

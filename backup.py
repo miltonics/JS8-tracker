@@ -34,7 +34,7 @@ from typing import Optional
 
 HERE = Path(__file__).resolve().parent
 DB_NAME = "js8_tracker_phase2.db"
-CONFIG_FILES = ("station_config.json", "cot_config.json")
+CONFIG_FILES = ("station_config.json", "cot_config.json", "voacap_config.json")
 BACKUP_DIR = Path(os.environ.get("JS8T_BACKUP_DIR", str(HERE / "backups")))
 PID_FILE = HERE.parent / "logs" / "js8tracker.pid"
 KEEP = 10

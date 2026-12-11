@@ -1646,3 +1646,27 @@ table.prop-table td.now { background: var(--bg2); }
   #main { grid-template-columns: 1fr; grid-template-rows: auto 300px auto; overflow-y: auto; }
   html, body { overflow: auto; }
 }
+
+/* ── HF predictions (VOACAP) ── */
+.voa-pane img { image-rendering: pixelated; }
+.voa-btn { font-size: 9px !important; font-weight: 700; letter-spacing: 0.5px; }
+.voa-btn.active { color: #c084fc !important; background: rgba(168,85,247,0.2) !important; }
+.voa-bar { background: rgba(10,14,20,0.88); border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px;
+           font-family: var(--mono); font-size: 10px; color: var(--text); }
+.voa-bands { display: flex; gap: 3px; margin-bottom: 4px; }
+.voa-chip { cursor: pointer; padding: 1px 5px; border: 1px solid var(--border); border-radius: 2px; color: var(--text-mute); }
+.voa-chip:hover { color: var(--text); }
+.voa-chip.active { color: #e9d5ff; border-color: #a855f7; background: rgba(168,85,247,0.25); }
+.voa-hour { display: flex; align-items: center; gap: 6px; }
+.voa-hour input { width: 140px; accent-color: #a855f7; }
+.voa-legend { max-width: 250px; white-space: normal; }
+.voa-legend .sw.sq { border-radius: 1px; }
+.voa-legend .voa-busy { color: #c084fc; }
+.voa-legend .voa-err { color: var(--amber, #e0a030); max-width: 260px; white-space: normal; }
+.voa-chart { display: flex; flex-direction: column; gap: 1px; font-family: var(--mono); font-size: 9px; }
+.voa-row { display: flex; align-items: center; gap: 1px; }
+.voa-lab { width: 28px; color: var(--text-mute); }
+.voa-h { flex: 1; text-align: left; color: var(--text-mute); min-width: 0; overflow: visible; white-space: nowrap; }
+.voa-h.now { color: #c084fc; }
+.voa-c { flex: 1; height: 10px; background: rgba(255,255,255,0.04); min-width: 0; }
+.voa-c.now { outline: 1px solid #c084fc; outline-offset: -1px; }

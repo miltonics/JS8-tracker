@@ -679,6 +679,7 @@ async function openStationDetail(call) {
     const d = await r.json();
     renderStationDetail(d);
     loadRelays(call);
+    if (typeof loadVoacapPath === 'function') loadVoacapPath(call);
   } catch(e) {
     document.getElementById('sd-body').innerHTML =
       '<div class="empty-state">Could not load station data</div>';

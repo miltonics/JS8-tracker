@@ -8,6 +8,7 @@ import db
 from db import DB_PRUNE_INTERVAL_HOURS, prune_db
 from models import utc_now
 import tilecache
+import voacap
 from lookups import resolve_grid
 
 import core
@@ -127,6 +128,7 @@ def _coverage_worker() -> None:
                 n = tilecache.trim()
                 if n:
                     print(f"[js8-tracker] tile cache: trimmed {n} least used tiles", flush=True)
+                voacap.prune_cache()
             except Exception as exc:
                 print(f"[js8-tracker] tile cache trim failed: {exc}", flush=True)
         time.sleep(core.COVERAGE_SYNC_S)

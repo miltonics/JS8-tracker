@@ -28,7 +28,7 @@ import ingest
 import workers
 from db import init_db
 from lookups import CA_DB_PATH, FCC_DB_PATH, HAMQTH_CRED_FILE, HamQTHClient, load_hamqth_credentials
-from routes import rig, stations, system, tactical, transmit
+from routes import predict, rig, stations, system, tactical, transmit
 
 app = FastAPI(title="JS8-tracker")
 
@@ -39,7 +39,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for _r in (stations, tactical, transmit, rig, system):
+for _r in (stations, tactical, transmit, rig, predict, system):
     app.include_router(_r.router)
 
 # Vendored Leaflet and D3 plus the UI's own CSS/JS (no CDN, works offline)

@@ -1,4 +1,4 @@
-// 10-main.js: Poll loops, fit button, reports on the map. Loaded last: starts the app.
+// 10-main.js: Poll loops, fit button, reports on the map. Starts the app (11-voacap.js adds the prediction layer after it).
 // Classic script: shares globals with the other files, loaded in number order.
 
 // ── POLL LOOPS ────────────────────────────────────────────
