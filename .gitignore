@@ -21,3 +21,4 @@ station_config.json
 *.db.bak-*
 cot_config.json
 tile_cache/
+backups/

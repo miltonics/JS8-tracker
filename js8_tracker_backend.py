@@ -62,6 +62,7 @@ import netlog
 import quiet
 import tilecache
 import health
+import backup
 import alltxt
 import geo
 import spaceweather
@@ -115,7 +116,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.13"
+BUILD_TAG = "js8-tracker-0.9.14"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -3258,6 +3259,22 @@ def api_health() -> dict:
         pass
     snap["uptime_s"] = (now - datetime.fromisoformat(STARTED_AT)).total_seconds()
     return health.evaluate(snap, now)
+
+
+@app.get("/api/backups")
+def api_backups() -> dict:
+    return {"items": backup.listing(), "dir": str(backup.BACKUP_DIR), "keep": backup.KEEP}
+
+
+@app.post("/api/backup")
+def api_backup_create() -> dict:
+    """Make a backup now (consistent copy; decodes keep arriving). Restore is command-line only."""
+    try:
+        p = backup.create(build=BUILD_TAG)
+    except (backup.BackupError, OSError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    print(f"[js8-tracker] backup made: {p.name}", flush=True)
+    return {"ok": True, "name": p.name, "bytes": p.stat().st_size}
 
 
 @app.get("/api/tiles")

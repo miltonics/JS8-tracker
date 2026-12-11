@@ -1872,6 +1872,13 @@ table.prop-table td.now { background: var(--bg2); }
     </div>
 
     <div class="settings-row" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
+      <span class="settings-label" title="A backup is the database and config files in one .tar.gz in backups/ (newest 10 kept). Restore from a terminal with the tracker stopped: ./js8t-backup restore FILE">Backup</span>
+      <div class="settings-control" style="gap:6px;">
+        <span class="tac-meta" id="backup-stat">…</span>
+        <button class="settings-input" id="backup-btn" onclick="makeBackup()" style="cursor:pointer;">Back up now</button>
+      </div>
+    </div>
+    <div class="settings-row" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
       <span class="settings-label" title="Map tiles you have viewed are kept on disk so the real map works without internet. Only tiles you look at are saved; zoom around an area while online to keep it.">Map tile cache</span>
       <div class="settings-control" style="gap:6px;">
         <span class="tac-meta" id="tiles-stat">…</span>
@@ -2869,6 +2876,34 @@ let _tileErrors = 0;
 tileLayer.on('tileload', () => { _tileErrors = 0; setOfflineMap(false); });
 tileLayer.on('tileerror', () => { if (++_tileErrors >= 4) setOfflineMap(true); });
 
+// Backups for the settings panel
+async function fetchBackups() {
+  try {
+    const r = await fetch(`${API}/api/backups`); if (!r.ok) return;
+    const d = await r.json();
+    const b = d.items[0];
+    document.getElementById('backup-stat').textContent = b
+      ? `last ${fmtAge(b.created_at)} (${(b.bytes / 1048576).toFixed(0)} MB) · ${d.items.length} kept`
+      : 'none yet';
+    document.getElementById('backup-stat').title = d.items.map(x => x.name).join('\n') + (d.items.length ? '\n' : '') +
+      `in ${d.dir}\nRestore (tracker stopped): ./js8t-backup restore FILE`;
+  } catch (e) {}
+}
+
+async function makeBackup() {
+  const btn = document.getElementById('backup-btn');
+  btn.disabled = true; btn.textContent = 'Backing up…';
+  try {
+    const r = await fetch(`${API}/api/backup`, { method: 'POST' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) alert(typeof j.detail === 'string' ? j.detail : 'Backup failed');
+  } catch (e) { alert('Could not reach the tracker.'); }
+  btn.disabled = false; btn.textContent = 'Back up now';
+  fetchBackups();
+}
+fetchBackups();
+setInterval(fetchBackups, 300000);
+
 // Tile cache size for the settings panel
 async function fetchTiles() {
   try {
@@ -2906,7 +2941,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.13";
+const UI_VERSION = "0.9.14";
 let _replayNow = null;
 
 function _nowMs() {

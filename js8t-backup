@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Back up or restore js8-tracker's data. See backup.py, or: ./js8t-backup --help
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
+exec venv/bin/python backup.py "$@"
