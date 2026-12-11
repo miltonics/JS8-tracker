@@ -324,6 +324,20 @@ button:disabled { cursor: not-allowed; }
 .snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
 .snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
 
+/* Watchlist */
+.event-row-watch { border-left: 3px solid #e0a030; background: rgba(224, 160, 48, 0.08); }
+.ev-watch-badge { font-size: 10px; color: #e0a030; border: 1px solid rgba(224,160,48,0.6); border-radius: 2px; padding: 0 4px; margin: 0 4px; white-space: nowrap; }
+#s-watch-block.alert .stat-value { color: #ff8a3d; animation: watch-blink 1.2s 4; }
+@keyframes watch-blink { 50% { opacity: 0.35; } }
+.watch-item { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(128,128,128,0.12); font-size: var(--fs-sm); }
+.watch-item .v { font-family: var(--mono); color: var(--text); font-weight: bold; }
+.watch-item .off { opacity: 0.45; }
+.watch-item .ic { cursor: pointer; padding: 0 3px; user-select: none; }
+.watch-item .ic:hover { filter: brightness(1.4); }
+.watch-hit { display: flex; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(128,128,128,0.12); font-size: var(--fs-sm); align-items: baseline; }
+.watch-hit.new { background: rgba(224,160,48,0.10); }
+.watch-hit .txt { font-family: var(--mono); color: var(--text); flex: 1; word-break: break-word; }
+
 /* Heartbeat heart next to your callsign */
 .mystation-row { display: flex; align-items: center; gap: 8px; }
 .hb-heart { position: relative; cursor: pointer; font-size: calc(var(--fs-xl) * 0.95); line-height: 1; color: var(--text-mute);
@@ -1621,6 +1635,10 @@ table.prop-table td.now { background: var(--bg2); }
         <span class="stat-label">Solar</span>
         <span class="stat-value" id="s-solar">—</span>
       </div>
+      <div class="stat-block" id="s-watch-block" style="cursor:pointer;" onclick="openWatchTab()" title="Watchlist: callsigns, groups and keywords. Click for the Watch tab.">
+        <span class="stat-label">Watch</span>
+        <span class="stat-value" id="s-watch">—</span>
+      </div>
     </div>
 
     <!-- Layer toggles -->
@@ -1938,6 +1956,7 @@ table.prop-table td.now { background: var(--bg2); }
       <div class="pill" data-etype="group"     onclick="setEventFilter(this)">Group</div>
       <div class="pill" data-etype="tactical"  onclick="setEventFilter(this)">Tactical</div>
       <div class="pill" data-etype="partial"   onclick="setEventFilter(this)" title="Messages with frames missing">Partial</div>
+      <div class="pill" data-etype="watch"     onclick="setEventFilter(this)" title="Events matching your watchlist">Watch</div>
     </div>
     <div class="panel-body" id="event-list">
       <div class="empty-state">Waiting for events…</div>
@@ -1973,6 +1992,7 @@ table.prop-table td.now { background: var(--bg2); }
       <div class="tac-tab"        data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
       <div class="tac-tab"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
       <div class="tac-tab"        data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
+      <div class="tac-tab"        data-tactab="watch"   onclick="switchTacTab('watch')" title="Watchlist: callsigns, groups and keywords, and when they were heard">Watch <span id="watch-badge" class="tac-badge emerg hidden">0</span></div>
       <div class="tac-tab"        data-tactab="coverage" onclick="switchTacTab('coverage')" title="Who hears you and who you hear: per station, grid and hour, both directions">Coverage</div>
       <div class="tac-tab"        data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
     </div>
@@ -2055,6 +2075,23 @@ table.prop-table td.now { background: var(--bg2); }
         <div id="rp-list"><div class="tac-meta" style="padding:4px 0;">Loading…</div></div>
         <div class="tac-section-hdr"><span>Sent from here</span><span></span></div>
         <div id="tx-log-list"><div class="tac-meta" style="padding:4px 0;">Nothing yet</div></div>
+      </div>
+    </div>
+    <div class="tac-view" id="tac-view-watch">
+      <div class="tac-toolbar" style="flex-wrap:wrap;gap:4px;">
+        <select class="tac-input" id="watch-kind" title="What to watch for">
+          <option value="call">Callsign</option><option value="group">Group</option><option value="keyword">Keyword</option></select>
+        <input class="tac-input" id="watch-value" placeholder="KJ4MZ, @GHOSTNET or EMERGENCY" style="flex:1;min-width:140px;text-transform:uppercase;"
+               onkeydown="if(event.key==='Enter')addWatch()">
+        <label class="tac-meta" title="Beep when this one is heard (off unless you tick it)"><input type="checkbox" id="watch-sound"> sound</label>
+        <button class="tac-btn" onclick="addWatch()">Add</button>
+      </div>
+      <div style="flex:1;overflow-y:auto;padding:4px 8px;">
+        <div id="watch-items"></div>
+        <div class="tac-section-hdr"><span>Heard</span>
+          <span><button class="tac-btn" onclick="markWatchSeen()" title="Clear the new count">Mark all seen</button></span></div>
+        <div id="watch-hits"><div class="tac-meta">Nothing yet.</div></div>
+        <div class="tac-meta" style="margin-top:6px;">Callsigns match as sender, recipient or anywhere in the text (with or without /P-style suffixes); keywords match whole words. Only live traffic alerts; your own transmissions don't.</div>
       </div>
     </div>
     <div class="tac-view" id="tac-view-coverage">
@@ -2744,7 +2781,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.5";
+const UI_VERSION = "0.9.6";
 let _replayNow = null;
 
 function _nowMs() {
@@ -3521,6 +3558,7 @@ function eventMatchesFilter(e) {
   if (eventTypeFilter === 'all') return true;
   if (eventTypeFilter === 'tactical') return !!(e.tactical_type || (e.priority && e.priority !== 'normal'));
   if (eventTypeFilter === 'partial') return isPartial(e);
+  if (eventTypeFilter === 'watch') return watchMatches(e).length > 0;
   return eventTypeGroup(e.event_type) === eventTypeFilter;
 }
 
@@ -3547,8 +3585,10 @@ function renderEvents() {
     const tacBadge = e.tactical_type
       ? `<span class="ev-tac-badge ${e.priority === 'emergency' ? 'emerg' : (e.priority === 'urgent' ? 'urgent' : '')}">${escHtml(e.tactical_type)}</span>` : '';
 
-    return `<div class="event-row ${isSelEvt ? 'event-row-selected' : ''}" style="cursor:pointer;" onclick="selectEvent('${escHtml(e.source_station||'')}','${escHtml(e.target_station||e.group_name||'')}')">
-      <span class="event-time">${fmtTime(e.timestamp)}</span>
+    const wm = watchMatches(e);
+    const watchBadge = wm.length ? `<span class="ev-watch-badge" title="On your watchlist">👁 ${wm.map(w => escHtml(w.value)).join(', ')}</span>` : '';
+    return `<div class="event-row ${isSelEvt ? 'event-row-selected' : ''} ${wm.length ? 'event-row-watch' : ''}" style="cursor:pointer;" onclick="selectEvent('${escHtml(e.source_station||'')}','${escHtml(e.target_station||e.group_name||'')}')">
+      <span class="event-time">${fmtTime(e.timestamp)}</span>${watchBadge}
       <span class="event-type-badge type-${escHtml(e.event_type)}">${fmtEventType(e.event_type)}</span>${tacBadge}${partialBadge(e)}${agnButton(e)}
       ${srcHtml}${dstHtml}${grpHtml}${snrHtml}
       <span class="event-raw">${escHtml(e.raw_text)}</span>
@@ -4498,6 +4538,7 @@ async function fetchTactical(forceAll = false) {
     await fetchMail();
     if (forceAll || _tacTab === 'send') { await fetchSnrRecent(); await fetchReplies(); }
     if (forceAll || _tacTab === 'coverage') await fetchCoverage();
+    await fetchWatch();
   } catch (e) {}
 }
 
@@ -4944,6 +4985,136 @@ async function prepareSnr(kind) {
     openTxModal(j, null);
   } catch (e) { alert('Could not reach the tracker'); }
 }
+
+// ── WATCHLIST and alerts ───────────────────────────────────
+let _watch = { items: [], hits: [], new: 0 };
+const _watchBeeped = new Set(JSON.parse(sessionStorage.getItem('js8t_watch_beeped') || '[]'));
+let _watchPrimed = false;
+
+function _wBase(c) { c = (c || '').toUpperCase(); const b = c.split('/')[0]; return c.includes('/') && b.length >= 3 ? b : c; }
+function _wEsc(v) { return v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+// Whole-word match: not glued to letters or digits on either side (and, for groups, not after another @)
+function _wRe(v, extra) { return new RegExp('(?<![A-Z0-9' + (extra || '') + '])' + _wEsc(v) + '(?![A-Z0-9])'); }
+
+// Same rules as watch.py, so the Events list shows matches even from before an item was added
+function watchMatches(e) {
+  if (!_watch.items.length) return [];
+  const raw = (e.raw_text || '').toUpperCase();
+  return _watch.items.filter(it => {
+    if (!it.enabled) return false;
+    if (it.kind === 'call') return it.value === _wBase(e.source_station) || it.value === _wBase(e.target_station) ||
+      new RegExp('(?<![A-Z0-9])' + _wEsc(it.value) + '(?:/[A-Z0-9]+)?(?![A-Z0-9])').test(raw);
+    if (it.kind === 'group') return (e.group_name || '').toUpperCase() === it.value || _wRe(it.value, '@').test(raw);
+    return _wRe(it.value).test(raw);
+  });
+}
+
+function openWatchTab() {
+  if (!_settings.panelsVisible.tactical) {
+    _settings.panelsVisible.tactical = true;
+    _applyPanelVisible('tactical', true);
+  }
+  switchTacTab('watch');
+}
+
+async function fetchWatch() {
+  let d;
+  try { const r = await fetch(`${API}/api/watch`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
+  const itemsChanged = JSON.stringify(d.items.map(i => [i.id, i.enabled, i.value])) !== JSON.stringify(_watch.items.map(i => [i.id, i.enabled, i.value]));
+  _watch = d;
+  const chip = document.getElementById('s-watch');
+  chip.textContent = d.items.length ? (d.new ? `${d.new} new` : `${d.items.length} ✓`) : '—';
+  document.getElementById('s-watch-block').classList.toggle('alert', d.new > 0);
+  const badge = document.getElementById('watch-badge');
+  badge.textContent = d.new; badge.classList.toggle('hidden', !d.new);
+  // Sound: only for items with sound on, only once per hit, never for hits already there when the page opened
+  const fresh = d.new_sound.filter(id => !_watchBeeped.has(id));
+  fresh.forEach(id => _watchBeeped.add(id));
+  try { sessionStorage.setItem('js8t_watch_beeped', JSON.stringify([..._watchBeeped].slice(-500))); } catch (e) {}
+  if (fresh.length && _watchPrimed) watchBeep();
+  _watchPrimed = true;
+  if (itemsChanged) renderEvents();
+  if (_tacTab === 'watch') renderWatch();
+}
+
+function watchBeep() {
+  try {
+    const ctx = watchBeep.ctx || (watchBeep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    [0, 0.18].forEach(t => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.type = 'sine';
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.14);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.15);
+    });
+  } catch (e) {}
+}
+
+function renderWatch() {
+  const d = _watch;
+  const kindLabel = { call: 'call', group: 'group', keyword: 'word' };
+  document.getElementById('watch-items').innerHTML = d.items.length ? d.items.map(it => `
+    <div class="watch-item"><span class="tac-meta" style="width:38px;">${kindLabel[it.kind]}</span>
+      <span class="v ${it.enabled ? '' : 'off'}">${escHtml(it.value)}</span>
+      <span class="tac-meta">${it.hits ? `${it.hits} heard${it.new ? `, <b style="color:#e0a030">${it.new} new</b>` : ''} · last ${fmtAge(it.last_hit)}` : 'not heard yet'}</span>
+      <span style="margin-left:auto;"></span>
+      <span class="ic" title="${it.sound ? 'Sound on: click to mute' : 'Sound off: click to beep when heard'}" onclick="patchWatch(${it.id}, {sound: ${!it.sound}})">${it.sound ? '🔔' : '🔕'}</span>
+      <span class="ic" title="${it.enabled ? 'Watching: click to pause' : 'Paused: click to watch'}" onclick="patchWatch(${it.id}, {enabled: ${!it.enabled}})">${it.enabled ? '👁' : '◌'}</span>
+      <span class="ic" title="Remove" onclick="deleteWatch(${it.id}, '${escHtml(it.value)}')" style="color:var(--text-mute);">×</span>
+    </div>`).join('') : '<div class="empty-state">Nothing on the watchlist yet. Add a callsign, group or keyword above.</div>';
+  document.getElementById('watch-hits').innerHTML = d.hits.length ? d.hits.map(h => `
+    <div class="watch-hit ${h.seen ? '' : 'new'}">
+      <span class="tac-meta" style="white-space:nowrap;" title="${escHtml(h.ts)}">${fmtTime(h.ts)}</span>
+      <span class="ev-watch-badge">${escHtml(h.value)}</span>
+      <span class="txt">${escHtml(h.text || '')}</span>
+      ${h.call ? `<span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(h.call)}')">${escHtml(h.call)}</span>` : ''}
+      <span class="tac-meta">${escHtml(h.band || '')}</span></div>`).join('') : '<div class="tac-meta">Nothing heard yet.</div>';
+}
+
+async function addWatch() {
+  const kind = document.getElementById('watch-kind').value;
+  const value = document.getElementById('watch-value').value;
+  if (!value.trim()) return;
+  try {
+    const r = await fetch(`${API}/api/watch`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind, value, sound: document.getElementById('watch-sound').checked }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Could not add'); return; }
+    document.getElementById('watch-value').value = '';
+    if (document.getElementById('watch-sound').checked) watchBeep();     // a click: lets the browser play sound later
+  } catch (e) { return; }
+  fetchWatch();
+}
+
+async function patchWatch(id, patch) {
+  try { await fetch(`${API}/api/watch/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }); } catch (e) {}
+  if (patch.sound) watchBeep();
+  fetchWatch();
+}
+
+async function deleteWatch(id, value) {
+  if (!confirm(`Remove ${value} from the watchlist?`)) return;
+  try { await fetch(`${API}/api/watch/${id}`, { method: 'DELETE' }); } catch (e) {}
+  fetchWatch();
+}
+
+async function markWatchSeen() {
+  try { await fetch(`${API}/api/watch/seen`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch (e) {}
+  fetchWatch();
+}
+
+// Pick the kind from what is typed: @X is a group, something call-shaped is a callsign
+document.addEventListener('input', e => {
+  if (e.target.id !== 'watch-value') return;
+  const v = e.target.value.trim().toUpperCase(), k = document.getElementById('watch-kind');
+  if (v.startsWith('@')) k.value = 'group';
+  else if (/^[A-Z0-9]{1,3}[0-9][A-Z]{1,4}(\/[A-Z0-9]+)?$/.test(v)) k.value = 'call';
+  else if (v.length > 1 && k.value !== 'keyword' && !/[0-9]/.test(v)) k.value = 'keyword';
+});
+
+setInterval(fetchWatch, 10000);
 
 // ── HEARTBEAT: the heart next to your callsign ─────────────
 let _hb = null;

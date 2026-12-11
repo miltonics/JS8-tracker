@@ -56,6 +56,7 @@ import nets
 import inbox
 import coverage
 import hb
+import watch
 import alltxt
 import geo
 import spaceweather
@@ -109,7 +110,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.5"
+BUILD_TAG = "js8-tracker-0.9.6"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -589,6 +590,7 @@ def _prune_worker() -> None:
 def store_event(event: ParsedEvent) -> None:
     """Persist an event, then queue grid lookups and update the status counters."""
     db.store_event(event)
+    _check_watch(event)
 
     # Enqueue grid lookups for any station without a transmitted grid
     if event.source_station and not event.grid_in_text:
@@ -605,6 +607,21 @@ def store_event(event: ParsedEvent) -> None:
         elif event.confidence == CONF_LOW:
             STATUS["low_confidence"] += 1
         STATUS["last_event_at"] = event.timestamp
+
+
+def _check_watch(event: ParsedEvent) -> None:
+    """Watchlist: record hits for a newly stored event (never let it break ingest)."""
+    try:
+        con = db.connect()
+        try:
+            hit = watch.check(con.cursor(), event.__dict__, _tx_context()[0], datetime.now(timezone.utc))
+            con.commit()
+        finally:
+            con.close()
+        if hit:
+            print(f"[js8-tracker] watch: {', '.join(h['value'] for h in hit)} in {event.raw_text[:60]}", flush=True)
+    except Exception as exc:
+        print(f"[js8-tracker] watch check failed: {exc}", flush=True)
 
 
 def note_drop() -> None:
@@ -3064,6 +3081,85 @@ def _coverage_worker() -> None:
     while True:
         sync_coverage()
         time.sleep(COVERAGE_SYNC_S)
+
+
+class WatchAddIn(BaseModel):
+    kind: Literal["call", "group", "keyword"]
+    value: str
+    note: Optional[str] = None
+    sound: bool = False
+
+
+class WatchPatchIn(BaseModel):
+    sound: Optional[bool] = None
+    enabled: Optional[bool] = None
+    note: Optional[str] = None
+
+
+class WatchSeenIn(BaseModel):
+    ids: Optional[list[int]] = None      # none: all
+
+
+@app.get("/api/watch")
+def api_watch(limit: int = Query(default=100, ge=1, le=500)) -> dict:
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        h = watch.hits(cur, limit=limit)
+        new = cur.execute("SELECT COUNT(*) FROM watch_hits WHERE seen = 0").fetchone()[0]
+        return {"items": watch.items(cur), "hits": h, "new": new,
+                "new_sound": [x["id"] for x in h if not x["seen"] and x["sound"]]}
+    finally:
+        con.close()
+
+
+@app.post("/api/watch")
+def api_watch_add(body: WatchAddIn) -> dict:
+    con = db.connect()
+    try:
+        try:
+            item_id = watch.add(con.cursor(), body.kind, body.value, datetime.now(timezone.utc), body.note, body.sound)
+        except watch.WatchError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        con.commit()
+    finally:
+        con.close()
+    return {"ok": True, "id": item_id}
+
+
+@app.patch("/api/watch/{item_id}")
+def api_watch_patch(item_id: int, body: WatchPatchIn) -> dict:
+    con = db.connect()
+    try:
+        watch.update(con.cursor(), item_id, body.sound, body.enabled, body.note)
+        con.commit()
+    finally:
+        con.close()
+    return {"ok": True}
+
+
+@app.delete("/api/watch/{item_id}")
+def api_watch_delete(item_id: int) -> dict:
+    con = db.connect()
+    try:
+        gone = watch.remove(con.cursor(), item_id)
+        con.commit()
+    finally:
+        con.close()
+    if not gone:
+        raise HTTPException(status_code=404, detail="no such watch item")
+    return {"ok": True}
+
+
+@app.post("/api/watch/seen")
+def api_watch_seen(body: WatchSeenIn) -> dict:
+    con = db.connect()
+    try:
+        n = watch.mark_seen(con.cursor(), body.ids)
+        con.commit()
+    finally:
+        con.close()
+    return {"ok": True, "marked": n}
 
 
 class HbSettingsIn(BaseModel):

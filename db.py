@@ -30,6 +30,7 @@ import tx
 import nets
 import coverage
 import hb
+import watch
 from parsing import canonical_call
 from tactical_parser import extract_tactical
 
@@ -300,6 +301,7 @@ def init_db() -> None:
         nets.init_schema(cur)
         coverage.init_schema(cur)
         hb.init_schema(cur)
+        watch.init_schema(cur)
 
         con.commit()
     finally:
@@ -368,6 +370,7 @@ def prune_db() -> int:
         held_cutoff = (now - timedelta(days=DB_PRUNE_HELD_DAYS)).isoformat()
         total_deleted += holding.prune(cur, held_cutoff)
         spaceweather.prune(cur)
+        watch.prune(cur, now)
 
         # Cascade: remove grids for stations that no longer exist
         cur.execute(
