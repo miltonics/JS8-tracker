@@ -59,6 +59,7 @@ import hb
 import watch
 import mcforms
 import netlog
+import quiet
 import alltxt
 import geo
 import spaceweather
@@ -112,7 +113,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.8"
+BUILD_TAG = "js8-tracker-0.9.9"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -920,6 +921,16 @@ def _handle_js8call_api_packet(data: dict) -> None:
             with STATUS_LOCK:
                 STATUS["current_speed"] = params["SPEED"]
                 STATUS["speed_read_at"] = time.time()
+
+    elif ptype in ("STATION.CONFIG", "STATION.SET_AUTO_REPLY", "STATION.SET_JS8HB", "STATION.SET_HBACK",
+                   "STATION.SET_HB_TIMER"):
+        # GET_CONFIG answer, or a setter echoing the new state (quiet mode)
+        with _js8_api_lock:
+            cfg = dict(_js8_api_peer.get("config") or {})
+            cfg.update({k: v for k, v in params.items() if k != "_ID"})
+            _js8_api_peer["config"] = cfg
+            if ptype == "STATION.CONFIG":
+                _js8_api_peer["config_at"] = time.time()
 
     elif ptype == "STATION.CALLSIGN":
         # Answer to our STATION.GET_CALLSIGN link probe
@@ -3100,6 +3111,120 @@ def _coverage_worker() -> None:
         time.sleep(COVERAGE_SYNC_S)
 
 
+def _read_js8_config(wait: float = 2.0) -> Optional[dict]:
+    """Ask JS8Call for its settings (STATION.GET_CONFIG, read only). None if no answer:
+    an older JS8Call without this command, or JS8Call not reachable."""
+    asked = time.time()
+    send_js8call("STATION.GET_CONFIG", "")
+    while time.time() - asked < wait:
+        with _js8_api_lock:
+            if (_js8_api_peer.get("config_at") or 0) >= asked:
+                return dict(_js8_api_peer["config"])
+        time.sleep(0.05)
+    return None
+
+
+class QuietPrepareIn(BaseModel):
+    action: Literal["on", "off"]
+    log_id: Optional[int] = None
+
+
+class QuietApplyIn(BaseModel):
+    token: str
+
+
+@app.get("/api/quiet")
+def api_quiet() -> dict:
+    """Quiet mode state, and JS8Call's current settings if it answers."""
+    con = db.connect()
+    try:
+        q = quiet.state(con.cursor())
+    finally:
+        con.close()
+    try:
+        cfg = _read_js8_config(1.5)
+    except tx.TxError:
+        cfg = None
+    return {"quiet": q, "config": {k: cfg.get(k) for k, _, _ in quiet.SWITCHES} if cfg else None,
+            "labels": {k: label for k, _, label in quiet.SWITCHES}}
+
+
+@app.post("/api/quiet/prepare")
+def api_quiet_prepare(body: QuietPrepareIn) -> dict:
+    """What quiet mode on / restore would change, as a confirm token. Changes nothing."""
+    now = datetime.now(timezone.utc)
+    try:
+        cfg = _read_js8_config(2.0)
+    except tx.TxError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    if cfg is None:
+        raise HTTPException(status_code=503, detail="JS8Call did not answer STATION.GET_CONFIG "
+                            "(needs JS8Call 3.x with the API on): nothing can be changed from here")
+    con = db.connect()
+    try:
+        q = quiet.state(con.cursor())
+    finally:
+        con.close()
+    warnings = []
+    if body.action == "off" and not q:
+        raise HTTPException(status_code=409, detail="quiet mode is not on")
+    steps = quiet.plan(cfg, body.action, q["saved"] if q else None)
+    if body.action == "on" and q:
+        warnings.append(f"Quiet mode is already on since {q['since'][11:16]}Z; Restore will still put back what was on before that.")
+    if not steps:
+        warnings.append("Nothing to change: " + ("all of these are already off." if body.action == "on"
+                                                   else "nothing was on before quiet mode."))
+    token, exp = tx_pending.add("quiet " + body.action, now, f"quiet:{body.action}",
+                                {"action": body.action, "steps": steps, "log_id": body.log_id, "config": cfg})
+    title = ("Quiet mode for the net: turn these off in JS8Call?" if body.action == "on"
+             else "End quiet mode: put these back on in JS8Call?")
+    return {"kind": "quiet", "token": token, "expires_at": exp.isoformat(), "title": title,
+            "changes": [{"what": s["what"], "from": s["from"], "to": s["to"]} for s in steps],
+            "warnings": warnings}
+
+
+@app.post("/api/quiet/apply")
+def api_quiet_apply(body: QuietApplyIn) -> dict:
+    """Redeem a quiet-mode token: send the setters, read the state back, save or clear."""
+    now = datetime.now(timezone.utc)
+    try:
+        pending = tx_pending.take(body.token, now, kind="quiet")
+    except tx.TxError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    pl = pending.payload or {}
+    error = None
+    try:
+        for st in pl["steps"]:
+            send_js8call(st["command"], st["value"])
+            time.sleep(0.15)
+        after = _read_js8_config(2.0) if pl["steps"] else pl["config"]
+    except tx.TxError as exc:
+        error, after = str(exc), None
+    missed = quiet.check(after, pl["steps"]) if after is not None else []
+    if after is None and error is None:
+        error = "JS8Call did not confirm the new settings"
+    desc = ("Quiet mode on: " if pl["action"] == "on" else "Quiet mode off: ") + (
+        ", ".join(f"{s['what']} {s['to']}" for s in pl["steps"]) or "nothing to change")
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        tx.log_tx(cur, now, desc, "config", f"quiet:{pl['action']}",
+                  "sent" if error is None and not missed else f"error: {error or '; '.join(missed)}")
+        if error is None:
+            if pl["action"] == "on":
+                quiet.enter(cur, pl["config"], now, pl.get("log_id"))
+            elif not missed:
+                quiet.leave(cur)
+        con.commit()
+    finally:
+        con.close()
+    if error:
+        raise HTTPException(status_code=502, detail=error)
+    print(f"[js8-tracker] {desc}", flush=True)
+    return {"ok": not missed, "missed": missed,
+            "config": {k: after.get(k) for k, _, _ in quiet.SWITCHES} if after else None}
+
+
 class NetLogStartIn(BaseModel):
     group: str
     back_min: int = 0
@@ -3308,9 +3433,14 @@ def api_hb() -> dict:
     my_call, my_grid = _tx_context()[:2]
     con = db.connect()
     try:
-        return hb.overview(con.cursor(), my_call, my_grid, datetime.now(timezone.utc))
+        out = hb.overview(con.cursor(), my_call, my_grid, datetime.now(timezone.utc))
+        q = quiet.state(con.cursor())
     finally:
         con.close()
+    if q:                                        # quiet mode: no heartbeat prompts during the net
+        out["due"] = False
+        out["quiet_since"] = q["since"]
+    return out
 
 
 @app.post("/api/hb/settings")

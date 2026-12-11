@@ -165,11 +165,15 @@ class Pending:
     payload: Optional[dict] = None      # what a non-text action (a QSY) will do
 
 
-KIND_WORDS = {"tx": "a transmission", "net": "a frequency change", "post": "posting a message"}
+KIND_WORDS = {"tx": "a transmission", "net": "a frequency change", "post": "posting a message",
+              "quiet": "a JS8Call settings change"}
 
 
 def token_kind(source: str) -> str:
-    """'net:...' -> frequency change, 'post' -> post for pickup, anything else transmits."""
+    """'net:...' -> frequency change, 'post' -> post for pickup, 'quiet:...' -> JS8Call
+    settings (quiet mode), anything else transmits."""
+    if source.startswith("quiet:"):
+        return "quiet"
     return "net" if source.startswith("net:") else "post" if source == "post" else "tx"
 
 

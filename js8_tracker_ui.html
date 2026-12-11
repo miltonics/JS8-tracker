@@ -324,6 +324,15 @@ button:disabled { cursor: not-allowed; }
 .snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
 .snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
 
+/* Quiet mode */
+.quiet-bar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 4px 6px; margin: 2px 0 6px; border: 1px solid var(--border); border-radius: 3px; font-size: 11px; }
+.quiet-bar.is-quiet { border-color: #8e6bd8; background: rgba(142,107,216,0.10); }
+.quiet-bar .qtitle { font-weight: bold; color: var(--text); margin-right: 4px; }
+.quiet-bar.is-quiet .qtitle { color: #b39ddb; }
+.quiet-bar .qs { padding: 0 5px; border-radius: 2px; border: 1px solid rgba(128,128,128,0.3); color: var(--text-mute); }
+.quiet-bar .qs.on { color: #2ecc71; border-color: rgba(46,204,113,0.5); }
+#hb-heart.quiet { opacity: 0.45; }
+
 /* Net log */
 .nl-start { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0; }
 .nl-go { font-size: 14px; padding: 6px 14px; background: #1e6b3a; color: #fff; border: 1px solid #2ecc71; border-radius: 3px; cursor: pointer; }
@@ -2829,7 +2838,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.8";
+const UI_VERSION = "0.9.9";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4787,7 +4796,7 @@ async function reviewTx() {
 
 function _txModalButtons(kind) {
   document.getElementById('txm-send').textContent =
-    kind === 'net' ? 'Change now' : kind === 'post' ? 'Store in JS8Call' : 'Transmit now';
+    kind === 'net' || kind === 'quiet' ? 'Change now' : kind === 'post' ? 'Store in JS8Call' : 'Transmit now';
   document.getElementById('txm-box').style.display = kind === 'tx' ? '' : 'none';
 }
 
@@ -4858,6 +4867,7 @@ async function confirmTx(mode) {
   if (!_txPending) return;
   if (_txPending.kind === 'net') return confirmNet();
   if (_txPending.kind === 'post') return confirmPost();
+  if (_txPending.kind === 'quiet') return confirmQuiet();
   ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = true);
   try {
     const r = await fetch(`${API}/api/tx/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -5047,6 +5057,7 @@ async function fetchNetLog(force) {
   badge.textContent = d.active ? d.active.count : 0;
   badge.classList.toggle('hidden', !d.active);
   if (_tacTab !== 'netlog') return;
+  if (force || !_quiet || !fetchNetLog._qAt || Date.now() - fetchNetLog._qAt > 30000) { fetchNetLog._qAt = Date.now(); await fetchQuiet(); }
   let view = d.active;
   if (_netlogView != null && (!d.active || d.active.log.id !== _netlogView)) {
     try { const r = await fetch(`${API}/api/netlog/${_netlogView}`); view = r.ok ? await r.json() : null; } catch (e) { view = null; }
@@ -5073,8 +5084,10 @@ function renderNetLog(d, view) {
         <option value="0">from now</option><option value="15">from 15 min ago</option><option value="30">from 30 min ago</option><option value="60">from 1 h ago</option><option value="120">from 2 h ago</option></select>
       <input class="tac-input" id="nl-title" placeholder="title (optional)" style="flex:1;min-width:120px;">
       <button class="nl-go" onclick="startNetLog()">▶ Start net log</button></div>
+      <label class="tac-meta" title="Right after starting, ask to turn off JS8Call's auto reply, HB networking, HB acknowledgements and heartbeat timer"><input type="checkbox" id="nl-quiet" ${keep['nl-quiet'] === false ? '' : 'checked'}> go quiet: turn off auto reply and HB networking in JS8Call (asks first)</label>
       <div class="tac-meta">Everyone heard on the group while the log runs is a check-in, with time, grid, SNR and their report. Add stations by hand, strike ones that don't belong, then copy or save it as text. Your own transmissions don't count. Nothing is sent.</div>`;
   }
+  html += _quietBar();
   if (view) html += _netlogTable(view, d.active && view.log.id === d.active.log.id);
   if (d.logs.length) {
     html += `<div class="tac-section-hdr" style="margin-top:10px;"><span>Logs</span><span></span></div>` + d.logs.map(l => `
@@ -5139,12 +5152,17 @@ async function startNetLog() {
     try { localStorage.setItem('js8t_netlog_group', group.toUpperCase().startsWith('@') ? group.toUpperCase() : '@' + group.toUpperCase()); } catch (e) {}
     ['nl-title'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     _netlogView = null; fetchNetLog(true);
+    const q = document.getElementById('nl-quiet');
+    if (q && q.checked) { const d = await (await fetch(`${API}/api/netlog`)).json().catch(() => null); prepareQuiet('on', d && d.active ? d.active.log.id : null); }
   }
 }
 
 async function stopNetLog(id) {
   if (!confirm('Stop the net log? It stays saved under Logs.')) return;
-  if (await _netlogPost(`/api/netlog/${id}/stop`)) { _netlogView = id; fetchNetLog(); }
+  if (await _netlogPost(`/api/netlog/${id}/stop`)) {
+    _netlogView = id; fetchNetLog(true);
+    if (_quiet && _quiet.quiet) prepareQuiet('off');
+  }
 }
 
 async function markNetLog(id, call, action) {
@@ -5179,6 +5197,55 @@ async function exportNetLog(id, action) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     _flashButton(btn, 'Saved', 'done');
   } catch (e) { _flashButton(btn, 'Failed', 'err'); }
+}
+
+// ── QUIET MODE (JS8Call auto reply / HB networking off during a net) ──
+let _quiet = null;
+
+async function fetchQuiet() {
+  try { const r = await fetch(`${API}/api/quiet`); if (r.ok) _quiet = await r.json(); } catch (e) {}
+}
+
+function _quietBar() {
+  const q = _quiet;
+  if (!q) return '<div class="quiet-bar tac-meta">Reading JS8Call settings…</div>';
+  const cfg = q.config;
+  const states = cfg ? Object.entries(q.labels).map(([k, label]) =>
+    `<span class="qs ${cfg[k] ? 'on' : 'off'}" title="${escHtml(label)} is ${cfg[k] == null ? 'unknown' : cfg[k] ? 'on' : 'off'}">${escHtml(label)} ${cfg[k] == null ? '?' : cfg[k] ? 'on' : 'off'}</span>`).join('')
+    : '<span class="tac-meta">JS8Call did not answer (needs 3.x with the API on)</span>';
+  const btn = q.quiet
+    ? `<button class="tac-btn" onclick="prepareQuiet('off')" title="Put back what was on before quiet mode (asks first)">🔊 Restore</button>`
+    : `<button class="tac-btn" onclick="prepareQuiet('on', _netlogData && !_netlogData.log.ended_at ? _netlogData.log.id : null)" title="Turn auto reply, HB networking, HB acks and the heartbeat timer off (asks first)" ${cfg ? '' : 'disabled'}>🔇 Quiet mode</button>`;
+  return `<div class="quiet-bar ${q.quiet ? 'is-quiet' : ''}">
+    <span class="qtitle">${q.quiet ? `QUIET since ${escHtml(_utcHM(q.quiet.since))}` : 'JS8Call'}</span>${states}
+    <span style="margin-left:auto;"></span>${btn}</div>`;
+}
+
+async function prepareQuiet(action, logId) {
+  try {
+    const r = await fetch(`${API}/api/quiet/prepare`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, log_id: logId || null }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : `HTTP ${r.status}`); return; }
+    openNetModal(j);
+    _txPending.kind = 'quiet';
+    _txModalButtons('quiet');
+    document.querySelector('#tx-modal .tx-modal-box > .tac-meta').textContent = 'JS8Call settings will change (nothing is transmitted):';
+    if (!j.changes.length) document.getElementById('txm-send').disabled = true;
+  } catch (e) { alert('Could not reach the tracker.'); }
+}
+
+async function confirmQuiet() {
+  document.getElementById('txm-send').disabled = true;
+  try {
+    const r = await fetch(`${API}/api/quiet/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: _txPending.token }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { document.getElementById('txm-err').textContent = (typeof j.detail === 'string' ? j.detail : 'Change failed') + ' Cancel and try again.'; return; }
+    if (j.missed && j.missed.length) { document.getElementById('txm-err').textContent = 'JS8Call did not take all of it: ' + j.missed.join('; ') + '. Check JS8Call\'s menus.'; return; }
+    closeTxModal(false);
+    await fetchQuiet(); fetchNetLog(true); fetchHb(); fetchTxLog();
+  } catch (e) { document.getElementById('txm-err').textContent = 'Could not reach the tracker.'; }
 }
 
 setInterval(fetchNetLog, 15000);
@@ -5418,6 +5485,7 @@ function renderHb() {
   heart.firstChild.textContent = live || d.settings.repeat_min ? '♥' : '♡';
   heart.classList.toggle('on', live || !!d.settings.repeat_min);
   heart.classList.toggle('due', !!d.due);
+  heart.classList.toggle('quiet', !!d.quiet_since);
   document.getElementById('hb-acks').textContent = live && d.last_acks ? d.last_acks : '';
   const key = d.recent.length ? `${d.recent[0].ts}:${d.recent[0].answered_by}` : null;
   if (_hbLastAckKey && key && key !== _hbLastAckKey && d.recent[0].answered_by) {
@@ -5426,6 +5494,7 @@ function renderHb() {
   _hbLastAckKey = key;
   heart.title = `Heartbeat: ${d.last_sent_at ? 'last ' + fmtAge(d.last_sent_at) + (d.last_acks ? `, ${d.last_acks} acknowledged` : '') : 'none sent yet'}` +
     (d.settings.repeat_min ? ` · repeat every ${d.settings.repeat_min} min` : '') + '. Click for options.';
+  if (d.quiet_since) heart.title = `Quiet mode since ${_utcHM(d.quiet_since)}: heartbeat prompts paused (Tactical > Net log to restore). ` + heart.title;
   if (document.getElementById('hb-box').style.display === 'none') return;
   document.getElementById('hb-text').textContent = d.text || '';
   document.getElementById('hb-send').disabled = !d.text;
