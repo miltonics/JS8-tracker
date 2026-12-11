@@ -1322,7 +1322,7 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 }
 .tac-tabs {
   display: flex;
-  flex-wrap: wrap;            /* 11 tabs: wrap onto a second row rather than clip */
+  flex-wrap: wrap;            /* only the active group's tabs show; wrap if the panel is narrow */
   border-bottom: 1px solid var(--border);
   background: var(--bg3);
   flex-shrink: 0;
@@ -1342,6 +1342,15 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
   transition: all 0.12s;
 }
 .tac-tab:hover { color: var(--text); }
+.tac-tab:not(.in-group) { display: none; }
+.tac-groups { display: flex; background: var(--bg2); border-bottom: 1px solid var(--border); flex-shrink: 0; gap: 2px; padding: 3px 3px 0; }
+.tac-group {
+  flex: 1 1 0; text-align: center; padding: 5px 4px; cursor: pointer; user-select: none; white-space: nowrap;
+  font-family: var(--sans); font-size: var(--fs-sm); font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase;
+  color: var(--text-mute); border: 1px solid var(--border); border-bottom: none; border-radius: 3px 3px 0 0; background: var(--bg3);
+}
+.tac-group:hover { color: var(--text); }
+.tac-group.active { color: var(--cyan); border-color: var(--cyan); box-shadow: inset 0 2px 0 var(--cyan); }
 .tac-tab.active { color: var(--cyan); border-bottom-color: var(--cyan); background: var(--bg2); }
 .tac-view { display: none; flex: 1; overflow-y: auto; overflow-x: hidden; flex-direction: column; }
 .tac-view.active { display: flex; }
@@ -2030,21 +2039,27 @@ table.prop-table td.now { background: var(--bg2); }
         <button class="tac-btn" onclick="fetchTactical(true)" title="Refresh tactical views">↻</button>
       </div>
     </div>
+    <div class="tac-groups">
+      <div class="tac-group active" data-tacgroup="traffic" onclick="switchTacGroup('traffic')" title="What is coming in: digest, messages, reports, forms, held traffic">Traffic <span class="tac-badge hidden" data-groupbadge="traffic"></span></div>
+      <div class="tac-group" data-tacgroup="nets" onclick="switchTacGroup('nets')" title="Nets: who is on, the net log, frequency switching, your team">Nets <span class="tac-badge hidden" data-groupbadge="nets"></span></div>
+      <div class="tac-group" data-tacgroup="mine" onclick="switchTacGroup('mine')" title="Your station: send, your JS8Call mail, the watchlist">My station <span class="tac-badge hidden" data-groupbadge="mine"></span></div>
+      <div class="tac-group" data-tacgroup="prop" onclick="switchTacGroup('prop')" title="Solar, bands and who hears whom">Propagation <span class="tac-badge hidden" data-groupbadge="prop"></span></div>
+    </div>
     <div class="tac-tabs">
-      <div class="tac-tab active" data-tactab="digest"  onclick="switchTacTab('digest')">Digest</div>
-      <div class="tac-tab"        data-tactab="inbox"   onclick="switchTacTab('inbox')">Inbox</div>
-      <div class="tac-tab"        data-tactab="reports" onclick="switchTacTab('reports')">Reports</div>
-      <div class="tac-tab"        data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
-      <div class="tac-tab"        data-tactab="team"    onclick="switchTacTab('team')">Team</div>
-      <div class="tac-tab"        data-tactab="held"    onclick="switchTacTab('held')" title="Messages stations are holding for others (store and forward)">Held</div>
-      <div class="tac-tab"        data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
-      <div class="tac-tab"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
-      <div class="tac-tab"        data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
-      <div class="tac-tab"        data-tactab="watch"   onclick="switchTacTab('watch')" title="Watchlist: callsigns, groups and keywords, and when they were heard">Watch <span id="watch-badge" class="tac-badge emerg hidden">0</span></div>
-      <div class="tac-tab"        data-tactab="netlog"  onclick="switchTacTab('netlog')" title="Net log: one button, everyone heard on the group is a check-in; export as text">Net log <span id="netlog-badge" class="tac-badge hidden">0</span></div>
-      <div class="tac-tab"        data-tactab="forms"   onclick="switchTacTab('forms')" title="MCForms heard on the air (e.g. @SITREP F!104 check-ins), decoded with your local form files">Forms</div>
-      <div class="tac-tab"        data-tactab="coverage" onclick="switchTacTab('coverage')" title="Who hears you and who you hear: per station, grid and hour, both directions">Coverage</div>
-      <div class="tac-tab"        data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
+      <div class="tac-tab active in-group" data-group="traffic" data-tactab="digest"  onclick="switchTacTab('digest')">Digest</div>
+      <div class="tac-tab in-group" data-group="traffic"        data-tactab="inbox"   onclick="switchTacTab('inbox')">Inbox</div>
+      <div class="tac-tab in-group" data-group="traffic"        data-tactab="reports" onclick="switchTacTab('reports')">Reports</div>
+      <div class="tac-tab in-group" data-group="traffic"        data-tactab="forms"   onclick="switchTacTab('forms')" title="MCForms heard on the air (e.g. @SITREP F!104 check-ins), decoded with your local form files">Forms</div>
+      <div class="tac-tab in-group" data-group="traffic"        data-tactab="held"    onclick="switchTacTab('held')" title="Messages stations are holding for others (store and forward)">Held</div>
+      <div class="tac-tab" data-group="nets"        data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
+      <div class="tac-tab" data-group="nets"        data-tactab="netlog"  onclick="switchTacTab('netlog')" title="Net log: one button, everyone heard on the group is a check-in; export as text">Net log <span id="netlog-badge" class="tac-badge hidden">0</span></div>
+      <div class="tac-tab" data-group="nets"        data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
+      <div class="tac-tab" data-group="nets"        data-tactab="team"    onclick="switchTacTab('team')">Team</div>
+      <div class="tac-tab" data-group="mine"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
+      <div class="tac-tab" data-group="mine"        data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
+      <div class="tac-tab" data-group="mine"        data-tactab="watch"   onclick="switchTacTab('watch')" title="Watchlist: callsigns, groups and keywords, and when they were heard">Watch <span id="watch-badge" class="tac-badge emerg hidden">0</span></div>
+      <div class="tac-tab" data-group="prop"        data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
+      <div class="tac-tab" data-group="prop"        data-tactab="coverage" onclick="switchTacTab('coverage')" title="Who hears you and who you hear: per station, grid and hour, both directions">Coverage</div>
     </div>
     <div class="tac-view active" id="tac-view-digest">
       <div class="tac-toolbar" id="tac-export-bar">
@@ -2868,7 +2883,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.11";
+const UI_VERSION = "0.9.12";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4574,14 +4589,48 @@ function switchTacTab(tab) {
   if (!document.getElementById('tac-view-' + tab)) tab = 'digest';
   _tacTab = tab;
   try { localStorage.setItem('js8t_tac_tab', tab); } catch (e) {}
+  const tabEl = document.querySelector(`.tac-tab[data-tactab="${tab}"]`);
+  const group = tabEl ? tabEl.dataset.group : 'traffic';
+  _tacGroupLast[group] = tab;
+  try { localStorage.setItem('js8t_tac_group_last', JSON.stringify(_tacGroupLast)); } catch (e) {}
+  document.querySelectorAll('.tac-group').forEach(el => el.classList.toggle('active', el.dataset.tacgroup === group));
   document.querySelectorAll('.tac-tab').forEach(el => {
     el.classList.toggle('active', el.dataset.tactab === tab);
+    el.classList.toggle('in-group', el.dataset.group === group);
   });
   document.querySelectorAll('.tac-view').forEach(el => {
     el.classList.toggle('active', el.id === 'tac-view-' + tab);
   });
   fetchTactical(true);
 }
+
+// Panel buttons: four groups over the tabs; each remembers the tab last used in it
+let _tacGroupLast = {};
+try { _tacGroupLast = JSON.parse(localStorage.getItem('js8t_tac_group_last') || '{}') || {}; } catch (e) {}
+
+function switchTacGroup(group) {
+  const first = document.querySelector(`.tac-tab[data-group="${group}"]`);
+  const last = _tacGroupLast[group] && document.querySelector(`.tac-tab[data-tactab="${_tacGroupLast[group]}"][data-group="${group}"]`);
+  switchTacTab((last || first).dataset.tactab);
+}
+
+// A group button shows the sum of its tabs' badges (red if any of them is red)
+function updateTacGroupBadges() {
+  document.querySelectorAll('[data-groupbadge]').forEach(b => {
+    const g = b.dataset.groupbadge;
+    let n = 0, emerg = false;
+    document.querySelectorAll(`.tac-tab[data-group="${g}"] .tac-badge:not(.hidden)`).forEach(x => {
+      const v = parseInt(x.textContent, 10);
+      n += isNaN(v) ? 1 : v;
+      if (x.classList.contains('emerg')) emerg = true;
+    });
+    b.textContent = n;
+    b.classList.toggle('hidden', !n);
+    b.classList.toggle('emerg', emerg);
+  });
+}
+new MutationObserver(updateTacGroupBadges).observe(document.querySelector('.tac-tabs'),
+  { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
 
 function openNetInTactical(name) {
   _tacSelectedNet = name;
