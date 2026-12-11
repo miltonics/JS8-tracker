@@ -99,6 +99,7 @@ def ui_source(client) -> str:
 
 def test_ui_assets_are_linked_with_current_version(client):
     html = client.get("/").text
+    assert html.startswith("<!DOCTYPE html>")          # standards mode, not quirks
     assets = UI_ASSET_RE.findall(html)
     paths = [p for p, _ in assets]
     assert "/static/ui/app.css" in paths
