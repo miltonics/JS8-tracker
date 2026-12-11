@@ -31,6 +31,7 @@ import nets
 import coverage
 import hb
 import watch
+import mcforms
 from parsing import canonical_call
 from tactical_parser import extract_tactical
 
@@ -302,6 +303,7 @@ def init_db() -> None:
         coverage.init_schema(cur)
         hb.init_schema(cur)
         watch.init_schema(cur)
+        mcforms.init_schema(cur)
 
         con.commit()
     finally:

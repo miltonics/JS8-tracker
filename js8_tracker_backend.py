@@ -57,6 +57,7 @@ import inbox
 import coverage
 import hb
 import watch
+import mcforms
 import alltxt
 import geo
 import spaceweather
@@ -110,7 +111,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.6"
+BUILD_TAG = "js8-tracker-0.9.7"
 
 # Database pruning — old rows are deleted automatically in the background
 
@@ -3076,11 +3077,43 @@ def sync_coverage() -> dict:
     return r
 
 
+def sync_forms() -> None:
+    """MCForms: pick up new forms from DIRECTED.TXT (read only)."""
+    try:
+        con = db.connect()
+        try:
+            n = mcforms.sync(con)
+        finally:
+            con.close()
+        if n:
+            print(f"[js8-tracker] forms: {n} new", flush=True)
+    except Exception as exc:
+        print(f"[js8-tracker] forms sync failed: {exc}", flush=True)
+
+
 def _coverage_worker() -> None:
     time.sleep(5)
     while True:
         sync_coverage()
+        sync_forms()
         time.sleep(COVERAGE_SYNC_S)
+
+
+@app.get("/api/forms")
+def api_forms(days: float = Query(default=30, gt=0, le=3650), form: Optional[str] = None,
+              limit: int = Query(default=300, ge=1, le=2000)) -> dict:
+    forms = mcforms.load_forms()
+    con = db.connect()
+    try:
+        cur = con.cursor()
+        rows = mcforms.listing(cur, forms, days=days, form_id=form, limit=limit)
+        counts = cur.execute("""SELECT form_id, COUNT(*) FROM mc_forms WHERE last_heard >= ?
+                                GROUP BY form_id ORDER BY COUNT(*) DESC""",
+                             ((datetime.now(timezone.utc) - timedelta(days=days)).isoformat(),)).fetchall()
+    finally:
+        con.close()
+    return {"forms": rows, "by_form": [{"id": f, "n": n, "title": (forms.get(f) or {}).get("title")} for f, n in counts],
+            "folder": str(mcforms.FORMS_DIR), "folder_forms": len(forms)}
 
 
 class WatchAddIn(BaseModel):

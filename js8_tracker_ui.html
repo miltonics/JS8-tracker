@@ -324,6 +324,21 @@ button:disabled { cursor: not-allowed; }
 .snr-chip:hover, .snr-chip.sel { border-color: var(--cyan, #2ad); color: var(--cyan, #2ad); }
 .snr-chip .snr-v { color: var(--text-mute); margin-left: 4px; }
 
+/* MCForms */
+.mcf-row { border-bottom: 1px solid rgba(128,128,128,0.15); padding: 4px 0; font-size: var(--fs-sm); }
+.mcf-head { display: flex; gap: 6px; align-items: baseline; cursor: pointer; flex-wrap: wrap; }
+.mcf-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; background: #667; }
+.mcf-dot.green { background: #2ecc71; } .mcf-dot.yellow { background: #f1c40f; } .mcf-dot.red { background: #e74c3c; }
+.mcf-title { color: var(--text); }
+.mcf-id { font-family: var(--mono); color: var(--text-mute); font-size: 11px; }
+.mcf-detail { display: none; margin: 4px 0 2px 15px; }
+.mcf-row.open .mcf-detail { display: block; }
+.mcf-qa { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; }
+.mcf-qa .q { color: var(--text-mute); } .mcf-qa .a { color: var(--text); }
+.mcf-qa .a.dflt { color: var(--text-mute); }
+.mcf-note { color: #e0a030; font-size: 11px; margin: 2px 0; }
+.mcf-raw { font-family: var(--mono); color: var(--text-mute); font-size: 11px; word-break: break-word; margin-top: 3px; }
+
 /* Watchlist */
 .event-row-watch { border-left: 3px solid #e0a030; background: rgba(224, 160, 48, 0.08); }
 .ev-watch-badge { font-size: 10px; color: #e0a030; border: 1px solid rgba(224,160,48,0.6); border-radius: 2px; padding: 0 4px; margin: 0 4px; white-space: nowrap; }
@@ -1993,6 +2008,7 @@ table.prop-table td.now { background: var(--bg2); }
       <div class="tac-tab"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
       <div class="tac-tab"        data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
       <div class="tac-tab"        data-tactab="watch"   onclick="switchTacTab('watch')" title="Watchlist: callsigns, groups and keywords, and when they were heard">Watch <span id="watch-badge" class="tac-badge emerg hidden">0</span></div>
+      <div class="tac-tab"        data-tactab="forms"   onclick="switchTacTab('forms')" title="MCForms heard on the air (e.g. @SITREP F!104 check-ins), decoded with your local form files">Forms</div>
       <div class="tac-tab"        data-tactab="coverage" onclick="switchTacTab('coverage')" title="Who hears you and who you hear: per station, grid and hour, both directions">Coverage</div>
       <div class="tac-tab"        data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
     </div>
@@ -2093,6 +2109,17 @@ table.prop-table td.now { background: var(--bg2); }
         <div id="watch-hits"><div class="tac-meta">Nothing yet.</div></div>
         <div class="tac-meta" style="margin-top:6px;">Callsigns match as sender, recipient or anywhere in the text (with or without /P-style suffixes); keywords match whole words. Only live traffic alerts; your own transmissions don't.</div>
       </div>
+    </div>
+    <div class="tac-view" id="tac-view-forms">
+      <div class="tac-toolbar" style="flex-wrap:wrap;">
+        <span class="tac-meta">Last</span>
+        <div class="pill" data-formdays="1" onclick="setFormDays(1, this)">24h</div>
+        <div class="pill" data-formdays="7" onclick="setFormDays(7, this)">7d</div>
+        <div class="pill active" data-formdays="30" onclick="setFormDays(30, this)">30d</div>
+        <div class="pill" data-formdays="365" onclick="setFormDays(365, this)">1y</div>
+        <select class="tac-input" id="form-type" onchange="fetchForms()" style="margin-left:6px;"><option value="">all forms</option></select>
+      </div>
+      <div id="forms-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
     </div>
     <div class="tac-view" id="tac-view-coverage">
       <div class="tac-toolbar">
@@ -2781,7 +2808,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.6";
+const UI_VERSION = "0.9.7";
 let _replayNow = null;
 
 function _nowMs() {
@@ -4538,6 +4565,7 @@ async function fetchTactical(forceAll = false) {
     await fetchMail();
     if (forceAll || _tacTab === 'send') { await fetchSnrRecent(); await fetchReplies(); }
     if (forceAll || _tacTab === 'coverage') await fetchCoverage();
+    if (forceAll || _tacTab === 'forms') await fetchForms();
     await fetchWatch();
   } catch (e) {}
 }
@@ -4984,6 +5012,83 @@ async function prepareSnr(kind) {
     if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Cannot prepare'); return; }
     openTxModal(j, null);
   } catch (e) { alert('Could not reach the tracker'); }
+}
+
+// ── MCFORMS (received forms, decoded) ──────────────────────
+let _formDays = 30;
+function _fmtDT(ts) { return ts ? new Date(ts).toISOString().slice(5, 16).replace('T', ' ') + 'Z' : ''; }
+const _formOpen = new Set();
+
+function setFormDays(n, el) {
+  _formDays = n;
+  document.querySelectorAll('[data-formdays]').forEach(p => p.classList.toggle('active', p === el));
+  fetchForms();
+}
+
+async function fetchForms() {
+  const sel = document.getElementById('form-type');
+  const want = sel.value;
+  let d;
+  try {
+    const r = await fetch(`${API}/api/forms?days=${_formDays}${want ? '&form=' + encodeURIComponent(want) : ''}`);
+    if (!r.ok) return;
+    d = await r.json();
+  } catch (e) { return; }
+  if (!want) sel.innerHTML = '<option value="">all forms</option>' + d.by_form.map(f =>
+    `<option value="${escHtml(f.id)}">F!${escHtml(f.id)}${f.title ? ' ' + escHtml(f.title) : ''} (${f.n})</option>`).join('');
+  sel.value = want;
+  const body = document.getElementById('forms-body');
+  if (!d.folder_forms) {
+    body.innerHTML = `<div class="empty-state">No form files found in ${escHtml(d.folder)} (MCF*.txt). Forms are still listed, but not decoded.</div>`;
+  }
+  if (!d.forms.length) {
+    body.innerHTML = (d.folder_forms ? '' : body.innerHTML) + '<div class="empty-state">No forms heard in this window.</div>';
+    return;
+  }
+  // SITREP check-ins at a glance: latest status per station
+  const latest = {};
+  d.forms.forEach(f => { if (f.decoded.status && !latest[f.sender]) latest[f.sender] = f.decoded.status; });
+  const tally = { green: 0, yellow: 0, red: 0 };
+  Object.values(latest).forEach(st => tally[st]++);
+  const summary = Object.keys(latest).length ? `<div class="tac-meta" style="margin:2px 0 6px;">Latest status by station:
+     <span class="mcf-dot green"></span> ${tally.green} &nbsp;<span class="mcf-dot yellow"></span> ${tally.yellow} &nbsp;<span class="mcf-dot red"></span> ${tally.red}
+     · ${d.forms.length} forms</div>` : `<div class="tac-meta" style="margin:2px 0 6px;">${d.forms.length} forms</div>`;
+  body.innerHTML = summary + d.forms.map(f => {
+    const dc = f.decoded;
+    const flds = f.fields || {};
+    const where = [flds.GR, flds.ST, flds.CT].filter(Boolean).join(' · ');
+    const qa = dc.qa.length ? `<div class="mcf-qa">${dc.qa.map(x =>
+      `<span class="q">${escHtml(x.q)}</span><span class="a ${x.default ? 'dflt' : ''}">${escHtml(x.a)}</span>`).join('')}</div>` : '';
+    const fl = dc.fields.length ? `<div class="mcf-qa" style="margin-top:3px;">${dc.fields.map(x =>
+      `<span class="q">${escHtml(x.label)}</span><span class="a">${escHtml(x.value)}</span>`).join('')}</div>` : '';
+    const key = f.id;
+    return `<div class="mcf-row ${_formOpen.has(key) ? 'open' : ''}" data-mcf="${key}">
+      <div class="mcf-head" onclick="toggleForm(${key})">
+        <span class="mcf-dot ${dc.status || ''}" title="${dc.status ? dc.status : 'no status in this form'}"></span>
+        <span class="tac-meta" style="white-space:nowrap;" title="last heard ${escHtml(f.last_heard)}">${fmtAge(f.last_heard)}</span>
+        <span class="event-call src" onclick="event.stopPropagation();selectStation('${escHtml(f.origin || f.sender || '')}')">${escHtml(f.origin || f.sender || '?')}</span>
+        ${f.to_call ? `<span class="tac-meta">→ ${escHtml(f.to_call)}</span>` : ''}
+        <span class="mcf-title">${escHtml(dc.title || 'unknown form')}</span>
+        <span class="mcf-id">F!${escHtml(f.form_id)}</span>
+        ${where ? `<span class="tac-meta">${escHtml(where)}</span>` : ''}
+        ${f.text ? `<span style="color:var(--text);">“${escHtml(f.text)}”</span>` : ''}
+        ${f.heard > 1 ? `<span class="tac-meta" title="heard ${f.heard} times">×${f.heard}</span>` : ''}
+        ${f.partial ? '<span class="ev-tac-badge" title="Frames missing">partial</span>' : ''}
+      </div>
+      <div class="mcf-detail">
+        ${dc.note ? `<div class="mcf-note">${escHtml(dc.note)}</div>` : ''}
+        ${qa}${fl}
+        <div class="mcf-raw">${escHtml(f.raw || '')}</div>
+        <div class="tac-meta">first heard ${escHtml(_fmtDT(f.first_heard))}${f.filled_at ? ' · filled in ' + escHtml(_fmtDT(f.filled_at)) + ' (' + escHtml(f.datecode) + ')' : ''}${f.band ? ' · ' + escHtml(f.band) : ''}${f.snr != null ? ' · ' + (f.snr > 0 ? '+' : '') + f.snr + ' dB' : ''}${f.origin ? ' · relayed by ' + escHtml(f.sender) : ''}</div>
+      </div></div>`;
+  }).join('');
+}
+
+function toggleForm(id) {
+  const el = document.querySelector(`[data-mcf="${id}"]`);
+  if (!el) return;
+  el.classList.toggle('open');
+  if (el.classList.contains('open')) _formOpen.add(id); else _formOpen.delete(id);
 }
 
 // ── WATCHLIST and alerts ───────────────────────────────────
