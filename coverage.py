@@ -203,11 +203,21 @@ def sync(con, path: Path, my_call: str, now: Optional[datetime] = None) -> dict:
     cur = con.cursor()
     row = cur.execute("SELECT value FROM coverage_meta WHERE key = 'alltxt_since'").fetchone()
     since = _dt(row[0]) if row else None
+    if since and since > now + timedelta(minutes=10):
+        # A bookmark in the future (a mis-dated ALL.TXT line before the reader fixed
+        # them) would skip everything new: drop rows dated in the future and go back
+        # to the last real reading.
+        soon = (now + timedelta(minutes=10)).isoformat()
+        for table in ("rf_obs", "tx_sent", "rx_to_me"):
+            cur.execute(f"DELETE FROM {table} WHERE ts > ?", (soon,))
+        last = cur.execute("SELECT MAX(ts) FROM (SELECT MAX(ts) ts FROM rf_obs UNION ALL SELECT MAX(ts) FROM tx_sent)").fetchone()[0]
+        since = (_dt(last) - OVERLAP) if last else None
     if not Path(path).exists():
         return {"ok": False, "error": f"{path} not found"}
     before = cur.execute("SELECT (SELECT COUNT(*) FROM rf_obs), (SELECT COUNT(*) FROM tx_sent)").fetchone()
     resume = ingest(cur, iter_messages(Path(path), since=since), my_call, now, commit=con.commit)
     if resume:
+        resume = min(_dt(resume), now).isoformat()       # never a bookmark ahead of now
         cur.execute("INSERT OR REPLACE INTO coverage_meta (key, value) VALUES ('alltxt_since', ?)", (resume,))
     cur.execute("INSERT OR REPLACE INTO coverage_meta (key, value) VALUES ('synced_at', ?)", (now.isoformat(),))
     con.commit()

@@ -46,7 +46,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.26"
+BUILD_TAG = "js8-tracker-0.9.27"
 
 
 # JS8Call UDP JSON API (port 2239) — richer data, no fragmentation, includes grids

@@ -207,3 +207,38 @@ def test_bad_snr_readings_dropped(tmp_path):
     c.execute("INSERT INTO rf_obs VALUES ('2026-12-01T00:00:00+00:00', 'OLD', 'in', '40m', -61, 'msg')")
     coverage.init_schema(c.cursor())                  # stored before the floor: removed at start
     assert c.execute("SELECT COUNT(*) FROM rf_obs WHERE snr < -30").fetchone()[0] == 0
+
+
+MIDNIGHT = [
+    "2026-12-11 23:58:12  7.107 MHz  JS8",
+    rx("2026-12-11 23:58:30", -18, "KE5LYN: AL0A HEARTBEAT SNR -19"),
+    # JS8Call wrote the last decodes before midnight with the next day's date
+    rx("2026-12-12 23:59:45", -17, "K5AHS: KD9KUA HEARTBEAT SNR -11"),
+    "2026-12-12 00:01:41  7.107 MHz  JS8",
+    rx("2026-12-12 00:01:15", -15, "KF5JUQ: @HB HEARTBEAT EM12"),
+    txl("2026-12-12 02:47:45", "KE8SWO: "),
+    txl("2026-12-12 02:48:00", "@GHOSTNET SNR? "),
+    rx("2026-12-12 02:48:15", -9, "K5AHS: KE8SWO SNR -14"),
+    rx("2026-12-12 02:48:15", -8, "N4WDE: KE8SWO SNR +00"),
+]
+
+
+def test_misdated_midnight_lines_do_not_stop_reading(tmp_path):
+    import alltxt
+    p = tmp_path / "ALL.TXT"
+    p.write_text("\n".join(MIDNIGHT) + "\n")
+    stamps = [m.timestamp for m in alltxt.iter_messages(p)]
+    assert "2026-12-11T23:59:45+00:00" in stamps and not any(s.startswith("2026-12-12T23") for s in stamps)
+    now = datetime(2026, 12, 12, 2, 55, tzinfo=timezone.utc)
+    c = sqlite3.connect(":memory:")
+    coverage.init_schema(c.cursor())
+    # a database already caught by it: bookmark and a reading dated a day ahead
+    c.execute("INSERT INTO coverage_meta VALUES ('alltxt_since', '2026-12-12T23:56:45+00:00')")
+    c.execute("INSERT INTO rf_obs VALUES ('2026-12-12T23:59:45+00:00', 'K5AHS', 'in', '40m', -17, 'msg')")
+    c.execute("INSERT INTO rf_obs VALUES ('2026-12-11T23:58:30+00:00', 'KE5LYN', 'in', '40m', -18, 'msg')")
+    coverage.sync(c, p, ME, now=now)
+    assert c.execute("SELECT COUNT(*) FROM rf_obs WHERE ts > ?", (now.isoformat(),)).fetchone()[0] == 0
+    snr = [i for i in coverage.replies(c.cursor(), ME, now) if i["text"] == "KE8SWO: @GHOSTNET SNR?"][0]
+    assert [(r["call"], r["they_hear_you"]) for r in snr["replies"]] == [("K5AHS", -14), ("N4WDE", 0)]
+    since = c.execute("SELECT value FROM coverage_meta WHERE key = 'alltxt_since'").fetchone()[0]
+    assert datetime.fromisoformat(since) <= now

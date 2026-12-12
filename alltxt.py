@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -53,12 +53,36 @@ def _epoch(stamp: str) -> float:
     return datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
 
 
+class _DayFix:
+    """JS8Call sometimes writes the last decodes before midnight UTC with the next
+    day's date (2026-12-11 23:59:45 logged as 2026-12-12 23:59:45). A line that
+    jumps ahead of the line before it by about a day, while one day earlier would
+    follow it closely, is moved back a day."""
+
+    def __init__(self):
+        self.prev: Optional[datetime] = None
+
+    def __call__(self, stamp: str) -> str:
+        try:
+            t = datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            return stamp
+        if self.prev is not None and t - self.prev > timedelta(hours=12):
+            back = t - timedelta(days=1)
+            if timedelta(minutes=-10) <= back - self.prev <= timedelta(minutes=30):
+                t = back
+                stamp = t.strftime("%Y-%m-%d %H:%M:%S")
+        self.prev = t
+        return stamp
+
+
 def iter_messages(path: Path = DEFAULT_PATH, since: Optional[datetime] = None) -> Iterator[LogMessage]:
     """Whole messages from ALL.TXT, oldest first, optionally only after `since`."""
     since_stamp = since.strftime("%Y-%m-%d %H:%M:%S") if since else ""
     asm = FrameAssembler()
     band: Optional[str] = None
     last_stamp = ""
+    dayfix = _DayFix()
 
     def emit(msgs, stamp):
         for m in msgs:
@@ -68,6 +92,10 @@ def iter_messages(path: Path = DEFAULT_PATH, since: Optional[datetime] = None) -
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.rstrip("\n")
+            if line[:4].isdigit() and line[4:5] == "-":
+                fixed = dayfix(line[:19])
+                if fixed != line[:19]:
+                    line = fixed + line[19:]
             if line[:19] < since_stamp:
                 # still read dial lines before the window, so the band is known
                 d = DIAL_RE.match(line)
