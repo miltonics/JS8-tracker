@@ -587,7 +587,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.25";
+const UI_VERSION = "0.9.26";
 let _replayNow = null;
 
 function _nowMs() {

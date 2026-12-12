@@ -457,10 +457,56 @@ async function fetchWatch() {
   fresh.forEach(id => _watchBeeped.add(id));
   try { sessionStorage.setItem('js8t_watch_beeped', JSON.stringify([..._watchBeeped].slice(-500))); } catch (e) {}
   if (fresh.length && _watchPrimed) watchBeep();
+  watchNotify(d.hits, _watchPrimed);
   _watchPrimed = true;
   if (itemsChanged) renderEvents();
   if (_tacTab === 'watch') renderWatch();
 }
+
+// Desktop notifications (browser Notification API; 127.0.0.1 counts as a secure page).
+// Each new hit once, only while the page is in the background; never for hits that
+// were already there when the page opened.
+const WATCH_NOTIFY_KEY = 'js8t_watch_notify';
+const _watchNotified = new Set(JSON.parse(sessionStorage.getItem('js8t_watch_notified') || '[]'));
+
+function _watchNotifyOn() {
+  return 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem(WATCH_NOTIFY_KEY) === '1';
+}
+
+async function setWatchNotify(el) {
+  if (!('Notification' in window)) { el.checked = false; alert('This browser has no desktop notifications.'); return; }
+  if (el.checked && Notification.permission !== 'granted') {
+    const p = await Notification.requestPermission().catch(() => 'denied');
+    if (p !== 'granted') {
+      el.checked = false;
+      alert('The browser did not allow notifications for this page. Allow them in its site settings, then tick again.');
+    }
+  }
+  try { localStorage.setItem(WATCH_NOTIFY_KEY, el.checked ? '1' : '0'); } catch (e) {}
+}
+
+function watchNotify(hits, primed) {
+  const fresh = (hits || []).filter(h => !h.seen && !_watchNotified.has(h.id));
+  fresh.forEach(h => _watchNotified.add(h.id));
+  try { sessionStorage.setItem('js8t_watch_notified', JSON.stringify([..._watchNotified].slice(-500))); } catch (e) {}
+  if (!primed || !fresh.length || !_watchNotifyOn() || (!document.hidden && document.hasFocus())) return;
+  const show = fresh.length > 3 ? [{ id: 'many', value: `${fresh.length} new watch hits`, text: fresh.slice(0, 3).map(h => h.value).join(', ') + '…' }] : fresh;
+  show.forEach(h => {
+    try {
+      const n = new Notification(h.id === 'many' ? h.value : `Watch: ${h.value}`, {
+        body: h.id === 'many' ? h.text : `${h.call && !(h.text || '').startsWith(h.call) ? h.call + ': ' : ''}${(h.text || '').slice(0, 140)}${h.band ? ' (' + h.band + ')' : ''}`,
+        tag: 'js8t-watch-' + h.id, icon: '/favicon.ico' });
+      n.onclick = () => { window.focus(); openWatchTab(); n.close(); };
+    } catch (e) {}
+  });
+}
+
+(() => {
+  const el = document.getElementById('watch-notify');
+  if (!el) return;
+  if (!('Notification' in window)) { el.disabled = true; document.getElementById('watch-notify-lbl').title = 'This browser has no desktop notifications.'; return; }
+  el.checked = _watchNotifyOn();
+})();
 
 function watchBeep() {
   try {
