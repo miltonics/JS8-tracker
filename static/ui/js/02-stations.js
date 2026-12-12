@@ -447,6 +447,7 @@ async function fetchConnections() {
     connections = await r.json();
     renderConnStrip();
     renderMap();
+    maybeRefreshGraph();
   } catch(e) {}
 }
 

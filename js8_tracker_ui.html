@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.28">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.29">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -745,9 +745,25 @@
     <div class="panel-header">
       <span class="panel-title">Network Graph</span>
       <span class="panel-count" id="graph-node-count">0</span>
+      <span style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+        <label class="tac-meta" title="Show groups as diamond hubs, joined to the stations that sent to them"><input type="checkbox" id="graph-opt-groups" onchange="setGraphOpt('groups', this.checked)"> groups</label>
+        <label class="tac-meta" title="Also show stations with no link in the time window, on an outer ring"><input type="checkbox" id="graph-opt-all" onchange="setGraphOpt('all', this.checked)"> all heard</label>
+        <button class="tac-btn" onclick="graphRelayout()" title="Lay the graph out again from scratch">Re-layout</button>
+      </span>
     </div>
     <div style="flex:1;position:relative;overflow:hidden;">
       <svg id="graph-svg" style="width:100%;height:100%;"></svg>
+      <div id="graph-tip"></div>
+      <details id="graph-legend" open>
+        <summary>Legend</summary>
+        <div><span class="gl-ring"></span> rings: 1 direct path to you · 2 via ring 1 · 3 further</div>
+        <div><svg width="34" height="8"><line x1="0" y1="4" x2="26" y2="4" class="glink g-good" stroke-width="2"/><path d="M26,0L34,4L26,8" class="gm gm-good"/></svg> A → B: A hears B (arrow at the one heard)</div>
+        <div><span class="gl-sw g-good"></span> −10 dB or better <span class="gl-sw g-fair"></span> to −18 <span class="gl-sw g-weak"></span> weaker</div>
+        <div>Thicker = heard more often · faded = longer ago in the window</div>
+        <div><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" class="glink g-msg" stroke-width="1.5"/></svg> message sent (dashed)</div>
+        <div><svg width="12" height="12"><rect x="2" y="2" width="8" height="8" transform="rotate(45 6 6)" class="gl-grp"/></svg> group · thin line: sent to it</div>
+        <div><span class="gl-dot age-current"></span> heard &lt;30 min <span class="gl-dot age-recent"></span> &lt;1 h <span class="gl-dot age-stale"></span> older · hover a station to focus</div>
+      </details>
       <div id="graph-empty" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--text-mute);font-size:var(--fs-sm);text-align:center;pointer-events:none;">No connections yet</div>
     </div>
   </div>
@@ -755,16 +771,16 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.28"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.28"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.28"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.28"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.28"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.28"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.28"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.28"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.28"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.28"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.28"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.29"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.29"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.29"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.29"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.29"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.29"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.29"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.29"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.29"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.29"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.29"></script>
 </body>
 </html>

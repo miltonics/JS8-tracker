@@ -1279,28 +1279,47 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
   cursor: grab;
 }
 #graph-svg:active { cursor: grabbing; }
-.graph-node circle {
-  stroke-width: 1.5px;
-  cursor: pointer;
-  transition: r 0.2s;
-}
-.graph-node circle:hover { stroke: #fff; stroke-width: 2px; }
-.graph-node text {
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
-  fill: var(--text-dim);
-  pointer-events: none;
-  text-anchor: middle;
-  dominant-baseline: auto;
-}
-.graph-node.own-station circle { stroke: var(--cyan); stroke-width: 2.5px; }
-.graph-node.own-station text { fill: var(--cyan); }
-.graph-link {
-  stroke-opacity: 0.5;
-  stroke-width: 1px;
-}
-.graph-link.direct { stroke: var(--green); }
-.graph-link.reported { stroke: var(--amber); stroke-dasharray: 4 3; }
+.graph-rings circle { fill: none; stroke: var(--border); stroke-dasharray: 2 4; }
+.graph-rings text { fill: var(--text-mute); font-family: var(--mono); font-size: 9px; text-anchor: middle; opacity: 0.7; }
+.gnode { cursor: pointer; }
+.gnode circle { stroke: var(--bg); stroke-width: 1px; }
+.gnode circle.age-current { fill: var(--green); }
+.gnode circle.age-recent { fill: var(--amber); }
+.gnode circle.age-stale { fill: var(--text-mute); }
+.gnode.r4 circle { opacity: 0.45; }
+.gnode.own circle { fill: var(--bg2); stroke: var(--cyan); stroke-width: 2.5px; }
+.gnode.own circle.own-dot { fill: var(--cyan); stroke: none; }
+.gnode.grp rect, .gl-grp { fill: #3a2350; stroke: #b48cff; stroke-width: 1.5px; }
+.gnode text { font-family: var(--mono); font-size: 9px; fill: var(--text-dim); pointer-events: none; text-anchor: middle; }
+.gnode.own text { fill: var(--cyan); font-weight: 700; }
+.gnode.grp text { fill: #b48cff; }
+.gnode:hover circle, .gnode:hover rect { stroke: #fff; stroke-width: 2px; }
+.glink { fill: none; }
+.glink.g-good, .gm-good { stroke: var(--green); fill: var(--green); }
+.glink.g-fair, .gm-fair { stroke: var(--amber); fill: var(--amber); }
+.glink.g-weak, .gm-weak { stroke: var(--red); fill: var(--red); }
+.glink.g-nosnr, .gm-nosnr { stroke: var(--text-mute); fill: var(--text-mute); }
+.glink.g-msg, .gm-msg { stroke: #5aa8ff; fill: #5aa8ff; }
+.glink.g-msg { stroke-dasharray: 5 3; }
+.glink.g-group { stroke: #b48cff; stroke-dasharray: 1 3; }
+.glink { fill: none !important; }
+.gm { stroke: none; }
+#graph-svg.focusing .gnode:not(.near) { opacity: 0.12; }
+#graph-svg.focusing .glink:not(.near) { opacity: 0.04; }
+#graph-svg.focusing .glink.near { opacity: 1; }
+.gnode.fresh, .glink.fresh { animation: gfade 1.2s ease-out; }
+@keyframes gfade { from { opacity: 0; } }
+#graph-tip { position: absolute; display: none; max-width: 340px; padding: 6px 8px; background: var(--bg3); border: 1px solid var(--border);
+  font-family: var(--mono); font-size: var(--fs-xs); color: var(--text); line-height: 1.45; pointer-events: none; z-index: 5; }
+#graph-legend { position: absolute; left: 6px; bottom: 6px; background: rgba(10,14,20,0.85); border: 1px solid var(--border);
+  padding: 4px 8px; font-size: var(--fs-xs); color: var(--text-dim); font-family: var(--mono); max-width: 360px; z-index: 4; }
+#graph-legend summary { cursor: pointer; color: var(--text-mute); }
+#graph-legend div { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+.gl-sw { display: inline-block; width: 14px; height: 3px; }
+.gl-sw.g-good { background: var(--green); } .gl-sw.g-fair { background: var(--amber); } .gl-sw.g-weak { background: var(--red); }
+.gl-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.gl-dot.age-current { background: var(--green); } .gl-dot.age-recent { background: var(--amber); } .gl-dot.age-stale { background: var(--text-mute); }
+.gl-ring { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px dashed var(--text-mute); }
 #graph-empty {
   position: absolute;
   top: 50%; left: 50%;
