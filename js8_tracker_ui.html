@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.21">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.22">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -309,6 +309,7 @@
     <div class="tx-row" style="margin-top:10px;">
       <button class="tac-btn tx-go" id="txm-send" onclick="confirmTx('send')">Transmit now</button>
       <button class="tac-btn" id="txm-box" onclick="confirmTx('box')" title="Put the text in JS8Call's message box; you press Send in JS8Call">Put in JS8Call box</button>
+      <button class="tac-btn" id="txm-halt" onclick="js8Halt()" style="display:none;" title="Halt in JS8Call (asks first): stops the radio and clears JS8Call's box; JS8Call keeps its queue">Halt JS8Call…</button>
       <button class="tac-btn" id="txm-halted" onclick="txHalted()" style="display:none;" title="You pressed Halt in JS8Call, so nothing of ours waits there any more. Changes nothing in JS8Call.">I pressed Halt</button>
       <button class="tac-btn" id="txm-skip" onclick="skipTxSchedule()" style="display:none;" title="Do not send this time; move to the next slot">Skip</button>
       <button class="tac-btn" onclick="closeTxModal(true)" style="margin-left:auto;">Cancel</button>
@@ -530,7 +531,7 @@
           <label class="tac-meta" title="Also list SNR reports, auto replies and other sends that expect no answer"><input type="checkbox" id="rp-all" onchange="fetchReplies()"> all sends</label></div>
         <div class="tac-meta" style="margin-bottom:2px;">Read from JS8Call's ALL.TXT, so sends made in JS8Call itself count too. "They hear you" is their report; "you hear" is your decode of their reply.</div>
         <div id="rp-list"><div class="tac-meta" style="padding:4px 0;">Loading…</div></div>
-        <div class="tac-section-hdr"><span>Sent from here</span><span><button class="tac-btn" id="tx-log-halted" onclick="txHalted()" style="display:none;" title="You pressed Halt in JS8Call: stop counting these as waiting. Changes nothing in JS8Call.">I pressed Halt</button></span></div>
+        <div class="tac-section-hdr"><span>Sent from here</span><span><span class="tac-meta" id="tx-log-held"></span> <button class="tac-btn" id="tx-log-halt" onclick="js8Halt()" style="display:none;" title="Halt in JS8Call (asks first): stops the radio and clears JS8Call's box; JS8Call keeps its queue">Halt JS8Call…</button><button class="tac-btn" id="tx-log-halted" onclick="txHalted()" style="display:none;" title="You pressed Halt in JS8Call: stop counting these as waiting. Changes nothing in JS8Call.">I pressed Halt</button></span></div>
         <div id="tx-log-list"><div class="tac-meta" style="padding:4px 0;">Nothing yet</div></div>
       </div>
     </div>
@@ -738,16 +739,16 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.21"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.21"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.21"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.21"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.21"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.21"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.21"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.21"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.21"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.21"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.21"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.22"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.22"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.22"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.22"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.22"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.22"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.22"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.22"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.22"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.22"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.22"></script>
 </body>
 </html>

@@ -55,7 +55,7 @@ Rule still applies: nothing is transmitted, no frequency changed and nothing pos
 From a look at other JS8 projects on GitHub (2026-12-11; ideas only, our own code):
 
 - [x] 26. CommStat StatReps, alerts and RRSR acks, receive only (v0.9.21, Traffic > StatRep and the map's ⚑ layer; 329 StatReps were already in DIRECTED.TXT)
-- [ ] 27. Use JS8Call 3.0.3's newer API calls: TX.GET_QUEUE_DEPTH, RIG.GET_PTT (with the message being sent), RIG.TX_HALT as a confirmed Halt button, RX.GET_FREE_OFFSETS
+- [x] 27. JS8Call 3.0.3's newer API calls (v0.9.22): TX.GET_QUEUE_DEPTH settles the waiting list (3.0.3's Halt keeps the queue, so "I pressed Halt" clearing everything was wrong there), RIG.TX_HALT as a confirmed Halt JS8Call… button, RX.GET_FREE_OFFSETS warning in the confirm dialog. RIG.GET_PTT read too, but its MESSAGE is the 12-character encoded frame, not readable text, so key-up matching stays on the box text
 - [ ] 28. Net control: "Ack check-ins" on the Net log builds @GROUP QSL CALL1 CALL2 … from the check-ins not yet acked, sent through the confirm dialog
 - [ ] 29. Clock drift check on the Health page: median time drift of stations heard recently, warn past about 0.5 s
 - [ ] 30. SNR compared fairly across speeds (decode floors differ: Turbo -18, Normal -24, Slow -28)

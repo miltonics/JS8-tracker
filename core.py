@@ -46,7 +46,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.21"
+BUILD_TAG = "js8-tracker-0.9.22"
 
 
 # JS8Call UDP JSON API (port 2239) — richer data, no fragmentation, includes grids
@@ -643,6 +643,10 @@ def sync_forms() -> None:
 # TX.GET_TEXT answers TX.TEXT with the box's text. Asked before every confirm,
 # and on every key-up so the tracker can tell its own message from an auto reply.
 _js8_box: dict = {"text": None, "at": 0.0, "id": None}
+_js8_queue: dict = {"depth": None, "at": 0.0}          # TX.QUEUE_DEPTH (JS8Call 3.0.3+)
+_js8_ptt: dict = {"ptt": None, "at": 0.0}              # RIG.PTT_STATUS (3.0.3+)
+_js8_free: dict = {"free": None, "bandwidth": None, "low": None, "high": None, "at": 0.0}   # RX.FREE_OFFSETS
+_js8_halt: dict = {"at": 0.0}                          # RIG.TX_HALT answered
 _ptt_probe: dict = {"id": None, "at": 0.0, "answered": False}
 PTT_PROBE_WAIT = 3.0
 
@@ -651,6 +655,121 @@ def note_box_text(text: str, msg_id) -> None:
     """ingest: a TX.TEXT arrived."""
     with _js8_api_lock:
         _js8_box.update(text=text or "", at=time.time(), id=msg_id)
+
+
+def note_queue_depth(depth) -> None:
+    """ingest: TX.QUEUE_DEPTH: messages JS8Call holds besides its box (+1 while transmitting with none queued)."""
+    with _js8_api_lock:
+        try:
+            _js8_queue.update(depth=int(depth), at=time.time())
+        except (TypeError, ValueError):
+            pass
+
+
+def note_ptt_status(ptt) -> None:
+    with _js8_api_lock:
+        _js8_ptt.update(ptt=bool(ptt), at=time.time())
+
+
+def note_free_offsets(params: dict) -> None:
+    """ingest: RX.FREE_OFFSETS: clear stretches of the passband (no decode there in the last 30 s)."""
+    free = []
+    for seg in params.get("FREE") or []:
+        try:
+            free.append({"low": int(seg["LOW"]), "high": int(seg["HIGH"])})
+        except (KeyError, TypeError, ValueError):
+            continue
+    with _js8_api_lock:
+        _js8_free.update(free=free, bandwidth=params.get("BANDWIDTH"), low=params.get("LOW"),
+                         high=params.get("HIGH"), at=time.time())
+
+
+def note_halt() -> None:
+    with _js8_api_lock:
+        _js8_halt["at"] = time.time()
+
+
+def read_js8_state(wait: float = 1.2, free: bool = False) -> Optional[dict]:
+    """One read of JS8Call: box text, Auto reply, queue depth, PTT and (optionally)
+    free offsets. Fields JS8Call doesn't answer stay None (older JS8Call).
+    None when the request can't be sent. Changes nothing in JS8Call."""
+    try:
+        asked = time.time()
+        send_js8call("TX.GET_TEXT", "")
+        send_js8call("STATION.GET_CONFIG", "")
+        send_js8call("TX.GET_QUEUE_DEPTH", "")
+        send_js8call("RIG.GET_PTT", "")
+        if free:
+            send_js8call("RX.GET_FREE_OFFSETS", "")
+    except tx.TxError:
+        return None
+
+    def answered():
+        return {"box": _js8_box["at"] >= asked, "config": (_js8_api_peer.get("config_at") or 0) >= asked,
+                "queue": _js8_queue["at"] >= asked, "ptt": _js8_ptt["at"] >= asked,
+                "free": _js8_free["at"] >= asked or not free}
+    while time.time() - asked < wait:
+        with _js8_api_lock:
+            if all(answered().values()):
+                break
+        time.sleep(0.05)
+    with _js8_api_lock:
+        a = answered()
+        return {"box": _js8_box["text"] if a["box"] else None, "box_read": a["box"],
+                "auto_reply": (_js8_api_peer.get("config") or {}).get("AUTO_REPLY") if a["config"] else None,
+                "queue": _js8_queue["depth"] if a["queue"] else None,
+                "ptt": _js8_ptt["ptt"] if a["ptt"] else None,
+                "free": list(_js8_free["free"]) if free and _js8_free["at"] >= asked else None,
+                "bandwidth": _js8_free["bandwidth"] if free and _js8_free["at"] >= asked else None,
+                "free_range": (_js8_free["low"], _js8_free["high"]) if free and _js8_free["at"] >= asked else None}
+
+
+def settle_waiting(state: Optional[dict]) -> int:
+    """Match our waiting list to what JS8Call says it holds (box + queue). Only when
+    JS8Call reported both; returns how many sends stopped counting as waiting."""
+    if not state or not state["box_read"] or state["queue"] is None:
+        return 0
+    held = (1 if (state["box"] or "").strip() else 0) + max(0, state["queue"])
+    con = db.connect()
+    try:
+        n = tx.clear_waiting(con.cursor(), datetime.now(timezone.utc), keep=held)
+        con.commit()
+    finally:
+        con.close()
+    return n
+
+
+def js8_held_text(state: Optional[dict]) -> str:
+    if not state or state["queue"] is None:
+        return ""
+    in_box = bool((state["box"] or "").strip())
+    q = state["queue"]
+    parts = (["one in its box"] if in_box else []) + ([f"{q} queued behind it" if in_box else f"{q} queued"] if q else [])
+    return "JS8Call holds " + (" and ".join(parts) if parts else "nothing") + "."
+
+
+def js8_halt(wait: float = 1.5) -> dict:
+    """RIG.TX_HALT: what pressing Halt in JS8Call does. Stops a transmission and
+    clears the box; JS8Call keeps its queue and loads the next message from it.
+    Only after the operator confirmed. Returns JS8Call's state afterwards."""
+    asked = time.time()
+    send_js8call("RIG.TX_HALT", "")
+    while time.time() - asked < wait:
+        with _js8_api_lock:
+            if _js8_halt["at"] >= asked:
+                break
+        time.sleep(0.05)
+    with _js8_api_lock:
+        ok = _js8_halt["at"] >= asked
+    time.sleep(0.3)                       # let JS8Call load the next queued message, if any
+    state = read_js8_state()
+    settle_waiting(state)
+    con = db.connect()
+    try:
+        held = tx.waiting(con.cursor(), datetime.now(timezone.utc))
+    finally:
+        con.close()
+    return {"halted": ok, "state": state, "waiting": held, "held_text": js8_held_text(state)}
 
 
 def read_js8_box(wait: float = 1.0) -> Optional[str]:
@@ -711,8 +830,12 @@ def _ptt_probe_timeout(probe_id: int) -> None:
 
 
 def tx_check(text: str, mode: str = "send") -> dict:
-    """What JS8Call would do with this message now: read its box (and Auto reply),
-    list our sends still waiting in its queue. Changes nothing in JS8Call."""
+    """What JS8Call would do with this message now: read its box, Auto reply, queue
+    and free offsets, settle our waiting list against its queue, and list our sends
+    still waiting there. Changes nothing in JS8Call."""
+    state = read_js8_state(free=True)
+    if mode == "send":
+        settle_waiting(state)
     now = datetime.now(timezone.utc)
     con = db.connect()
     try:
@@ -720,30 +843,21 @@ def tx_check(text: str, mode: str = "send") -> dict:
     finally:
         con.close()
     out = {"mode": mode, "box": None, "box_read": False, "box_busy": False, "auto_reply": None,
-           "waiting": held, "blocked": None, "warnings": []}
+           "queue": None, "ptt": None, "free": None, "offset": None,
+           "waiting": held, "blocked": None, "warnings": [], "can_halt": False}
+    if state:
+        out.update(box=state["box"], box_read=state["box_read"], auto_reply=state["auto_reply"],
+                   queue=state["queue"], ptt=state["ptt"], free=state["free"], can_halt=state["queue"] is not None)
     if held:
         first = held[0]
         out["blocked"] = (f"{len(held)} earlier message{'s are' if len(held) > 1 else ' is'} still waiting in JS8Call "
                           f"(\"{first['text']}\", handed over {first['sent_at'][11:16]}Z) and hasn't gone out. "
-                          "Wait for it, or press Halt in JS8Call to drop it and then \"I pressed Halt\" here.")
-    try:
-        asked = time.time()
-        send_js8call("TX.GET_TEXT", "")
-        send_js8call("STATION.GET_CONFIG", "")
-    except tx.TxError:
+                          + (f"{js8_held_text(state)} Wait for it, or Halt: that drops the message in JS8Call's box, "
+                             "then JS8Call loads the next one from its queue."
+                             if out["can_halt"] else
+                             "Wait for it, or press Halt in JS8Call to drop it and then \"I pressed Halt\" here."))
+    if state is None:
         return out                       # the send itself will report the link problem
-    while time.time() - asked < 1.2:
-        with _js8_api_lock:
-            box_ok = _js8_box["at"] >= asked
-            cfg_ok = (_js8_api_peer.get("config_at") or 0) >= asked
-        if box_ok and cfg_ok:
-            break
-        time.sleep(0.05)
-    with _js8_api_lock:
-        if _js8_box["at"] >= asked:
-            out.update(box=_js8_box["text"], box_read=True)
-        if (_js8_api_peer.get("config_at") or 0) >= asked:
-            out["auto_reply"] = (_js8_api_peer.get("config") or {}).get("AUTO_REPLY")
     box = (out["box"] or "").strip()
     if box:
         out["box_busy"] = True
@@ -753,9 +867,24 @@ def tx_check(text: str, mode: str = "send") -> dict:
             if mode == "box" else
             f"JS8Call's message box isn't empty: \"{shown}\". JS8Call holds this message until that text is "
             "sent or cleared, then sends it, which may be much later.")
+    elif mode == "send" and out["queue"]:
+        out["box_busy"] = True
+        out["warnings"].append(f"JS8Call has {out['queue']} message{'s' if out['queue'] > 1 else ''} queued; "
+                               "this one goes out after them.")
     if mode == "send" and out["auto_reply"] is False and not tx.keys_by_itself(text):
         out["warnings"].append("Auto reply is off in JS8Call, so it puts this in its box and waits for you "
                                "to press Send there; the radio doesn't key by itself.")
+    with STATUS_LOCK:
+        offset = STATUS.get("current_offset")
+    out["offset"] = offset
+    if mode == "send" and out["free"] is not None and offset is not None:
+        lo, hi = state["free_range"] or (None, None)
+        inside = lo is None or hi is None or lo <= offset <= hi
+        clear = any(seg["low"] <= offset <= seg["high"] for seg in out["free"])
+        if inside and not clear:
+            gaps = ", ".join(f"{seg['low']}–{seg['high']}" for seg in out["free"][:4])
+            out["warnings"].append(f"Your offset ({offset} Hz) is close to a station heard in the last 30 s. "
+                                   + (f"Clear now: {gaps} Hz." if gaps else "No clear offset in the passband now."))
     if not out["box_read"]:
         out["warnings"].append("JS8Call didn't say what's in its message box; check it's empty before sending.")
     return out

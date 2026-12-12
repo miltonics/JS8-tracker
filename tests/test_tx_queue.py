@@ -76,7 +76,9 @@ def js8(backend_module, monkeypatch):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", 0))
     sock.settimeout(0.2)
-    state = {"box": "", "config": {"AUTO_REPLY": True}, "sent": [], "run": True}
+    # queue / free None: an older JS8Call that doesn't answer those (3.0.3 does)
+    state = {"box": "", "config": {"AUTO_REPLY": True}, "sent": [], "run": True,
+             "queue": None, "queued": [], "free": None, "ptt": False}
     monkeypatch.setattr(core, "_js8_api_sock", ours)
     monkeypatch.setattr(core, "_js8_api_peer", {"addr": sock.getsockname(), "at": time.time()})
     import ingest
@@ -93,6 +95,26 @@ def js8(backend_module, monkeypatch):
             elif msg["type"] == "STATION.GET_CONFIG":
                 ingest._handle_js8call_api_packet({"type": "STATION.CONFIG", "value": "",
                                                    "params": {**state["config"], "_ID": pid}})
+            elif msg["type"] == "TX.GET_QUEUE_DEPTH":
+                if state["queue"] is not None:
+                    ingest._handle_js8call_api_packet({"type": "TX.QUEUE_DEPTH", "value": "",
+                                                       "params": {"DEPTH": state["queue"], "_ID": pid}})
+            elif msg["type"] == "RIG.GET_PTT":
+                if state["queue"] is not None:
+                    ingest._handle_js8call_api_packet({"type": "RIG.PTT_STATUS", "value": "",
+                                                       "params": {"PTT": state["ptt"], "MESSAGE": "", "_ID": pid}})
+            elif msg["type"] == "RX.GET_FREE_OFFSETS":
+                if state["free"] is not None:
+                    ingest._handle_js8call_api_packet({"type": "RX.FREE_OFFSETS", "value": "", "params": {
+                        "FREE": [{"LOW": a, "HIGH": b, "WIDTH": b - a} for a, b in state["free"]],
+                        "SPEED": 0, "BANDWIDTH": 50, "LOW": 500, "HIGH": 2500, "_ID": pid}})
+            elif msg["type"] == "RIG.TX_HALT":
+                state["sent"].append(msg)
+                if state["queue"] is not None:      # 3.0.3: clears the box, keeps the queue, loads the next
+                    state["box"] = state["queued"].pop(0) if state["queued"] else ""
+                    state["queue"] = len(state["queued"])
+                    ingest._handle_js8call_api_packet({"type": "RIG.TX_HALT", "value": "",
+                                                       "params": {"value": False, "_ID": pid}})
             else:
                 state["sent"].append(msg)
     t = threading.Thread(target=serve, daemon=True)
@@ -158,3 +180,79 @@ def test_auto_reply_off_warns_unless_it_keys_by_itself(client, js8):
 @pytest.mark.real_tx_check
 def test_check_with_used_token(client, js8):
     assert client.post("/api/tx/check", json={"token": "nope"}).status_code == 409
+
+
+def _two_waiting(client, js8):
+    """Two of ours handed to JS8Call: the first sits in its box, the second in its queue."""
+    p = client.post("/api/hb/prepare", json={}).json()
+    assert client.post("/api/tx/send", json={"token": p["token"]}).status_code == 200
+    con = db.connect()
+    try:
+        tx.log_tx(con.cursor(), datetime.now(timezone.utc), "@GHOSTNET SNR?", "send", "snr-ask:@GHOSTNET", "sent")
+        con.commit()
+    finally:
+        con.close()
+    js8["box"], js8["queued"], js8["queue"] = "KE8SWO: @HB HEARTBEAT EN82", ["KE8SWO: @GHOSTNET SNR?"], 1
+
+
+@pytest.mark.real_tx_check
+def test_queue_depth_settles_waiting(client, js8):
+    _two_waiting(client, js8)
+    w = client.get("/api/tx/waiting").json()
+    assert len(w["waiting"]) == 2 and w["can_halt"] and w["held_text"] == "JS8Call holds one in its box and 1 queued behind it."
+    js8["box"], js8["queued"], js8["queue"] = "KE8SWO: @GHOSTNET SNR?", [], 0      # the HB went out unseen
+    w = client.get("/api/tx/waiting").json()
+    assert [x["text"] for x in w["waiting"]] == ["@GHOSTNET SNR?"]                  # oldest settled, newest kept
+    js8["box"] = ""                                                                   # all gone
+    assert client.get("/api/tx/waiting").json()["waiting"] == []
+
+
+@pytest.mark.real_tx_check
+def test_halt_drops_the_box_and_js8call_loads_the_next(client, js8):
+    _two_waiting(client, js8)
+    p = client.post("/api/tx/prepare", json={"to": "@GHOSTNET", "report_type": "CHECKIN",
+                                             "values": {"S": "GOOD", "L": "EN82LK"}}).json()
+    c = client.post("/api/tx/check", json={"token": p["token"]}).json()
+    assert c["blocked"] and c["can_halt"] and "Halt: that drops the message" in c["blocked"]
+    h = client.post("/api/js8call/halt").json()
+    assert h["halted"] and [m["type"] for m in js8["sent"]].count("RIG.TX_HALT") == 1
+    assert js8["box"] == "KE8SWO: @GHOSTNET SNR?" and [x["text"] for x in h["waiting"]] == ["@GHOSTNET SNR?"]
+    h = client.post("/api/js8call/halt").json()
+    assert h["waiting"] == [] and h["held_text"] == "JS8Call holds nothing."
+    assert client.post("/api/tx/check", json={"token": p["token"]}).json()["blocked"] is None
+
+
+@pytest.mark.real_tx_check
+def test_halt_on_older_js8call_is_refused(client, js8):
+    r = client.post("/api/js8call/halt")
+    assert r.status_code == 504 and "Press Halt in JS8Call" in r.json()["detail"]
+
+
+@pytest.mark.real_tx_check
+def test_queue_behind_an_empty_box_needs_send_anyway(client, js8):
+    js8["queue"] = 2                                  # JS8Call's own messages (HB acks) queued
+    p = client.post("/api/tx/prepare", json={"to": "@GHOSTNET", "report_type": "CHECKIN",
+                                             "values": {"S": "GOOD", "L": "EN82LK"}}).json()
+    c = client.post("/api/tx/check", json={"token": p["token"]}).json()
+    assert c["box_busy"] and c["blocked"] is None and any("2 messages queued" in w for w in c["warnings"])
+    assert client.post("/api/tx/send", json={"token": p["token"]}).status_code == 409
+
+
+@pytest.mark.real_tx_check
+def test_free_offset_warning(client, js8, monkeypatch):
+    monkeypatch.setitem(core.STATUS, "current_offset", None)
+    js8["queue"], js8["free"] = 0, [(500, 1200), (1900, 2500)]
+    with core.STATUS_LOCK:
+        core.STATUS["current_offset"] = 1500
+    p = client.post("/api/hb/prepare", json={}).json()
+    c = client.post("/api/tx/check", json={"token": p["token"]}).json()
+    assert c["offset"] == 1500 and any("Clear now: 500–1200, 1900–2500 Hz" in w for w in c["warnings"])
+    with core.STATUS_LOCK:
+        core.STATUS["current_offset"] = 2000
+    c = client.post("/api/tx/check", json={"token": p["token"]}).json()
+    assert not any("offset" in w for w in c["warnings"])
+    js8["free"] = []
+    with core.STATUS_LOCK:
+        core.STATUS["current_offset"] = 1500
+    c = client.post("/api/tx/check", json={"token": p["token"]}).json()
+    assert any("No clear offset" in w for w in c["warnings"])

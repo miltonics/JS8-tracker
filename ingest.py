@@ -275,6 +275,18 @@ def _handle_js8call_api_packet(data: dict) -> None:
         core.note_box_text(value, params.get("_ID"))
         core.ptt_probe_answer(value, params.get("_ID"))
 
+    elif ptype == "TX.QUEUE_DEPTH":
+        core.note_queue_depth(params.get("DEPTH"))
+
+    elif ptype == "RIG.PTT_STATUS":
+        core.note_ptt_status(params.get("PTT"))
+
+    elif ptype == "RX.FREE_OFFSETS":
+        core.note_free_offsets(params)
+
+    elif ptype == "RIG.TX_HALT":
+        core.note_halt()
+
     elif ptype == "RIG.PTT":
         ptt_on = params.get("PTT", False)
         if ptt_on:

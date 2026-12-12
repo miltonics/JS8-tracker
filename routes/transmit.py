@@ -183,11 +183,38 @@ def api_tx_waiting_clear() -> dict:
 
 @router.get("/api/tx/waiting")
 def api_tx_waiting() -> dict:
+    """Our sends still waiting in JS8Call. When there are any, ask JS8Call what it
+    holds and settle the list first (reads only)."""
     con = db.connect()
     try:
-        return {"waiting": tx.waiting(con.cursor(), datetime.now(timezone.utc))}
+        held = tx.waiting(con.cursor(), datetime.now(timezone.utc))
     finally:
         con.close()
+    state = None
+    if held:
+        state = core.read_js8_state()
+        if core.settle_waiting(state):
+            con = db.connect()
+            try:
+                held = tx.waiting(con.cursor(), datetime.now(timezone.utc))
+            finally:
+                con.close()
+    return {"waiting": held, "queue": state["queue"] if state else None,
+            "can_halt": bool(state and state["queue"] is not None), "held_text": core.js8_held_text(state)}
+
+
+@router.post("/api/js8call/halt")
+def api_js8call_halt() -> dict:
+    """Halt in JS8Call (RIG.TX_HALT), after the operator confirmed: stops a
+    transmission and clears JS8Call's box. JS8Call keeps its queue."""
+    try:
+        r = core.js8_halt()
+    except tx.TxError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    if not r["halted"]:
+        raise HTTPException(status_code=504, detail="JS8Call didn't answer the Halt (older JS8Call?). "
+                                                    "Press Halt in JS8Call itself.")
+    return r
 
 
 @router.post("/api/tx/send")

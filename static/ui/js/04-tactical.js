@@ -323,6 +323,7 @@ function _txModalButtons(kind) {
   document.getElementById('txm-box').style.display = kind === 'tx' ? '' : 'none';
   document.getElementById('txm-box').textContent = 'Put in JS8Call box';
   document.getElementById('txm-halted').style.display = 'none';
+  document.getElementById('txm-halt').style.display = 'none';
   document.getElementById('txm-js8').innerHTML = '';
 }
 
@@ -388,6 +389,7 @@ async function checkJs8ForTx() {
   const el = document.getElementById('txm-js8');
   const send = document.getElementById('txm-send'), box = document.getElementById('txm-box');
   document.getElementById('txm-halted').style.display = 'none';
+  document.getElementById('txm-halt').style.display = 'none';
   send.textContent = 'Transmit now'; box.textContent = 'Put in JS8Call box';
   el.innerHTML = 'Checking JS8Call…';
   send.disabled = box.disabled = true;
@@ -403,10 +405,10 @@ async function checkJs8ForTx() {
   const lines = [];
   if (c.blocked) lines.push(`<span style="color:var(--red)">${escHtml(c.blocked)}</span>`);
   lines.push(...c.warnings.map(w => `<span style="color:var(--amber)">${escHtml(w)}</span>`));
-  if (!lines.length) lines.push('<span style="color:var(--green)">JS8Call\'s box is empty and nothing of ours is waiting.</span>');
+  if (!lines.length) lines.push(`<span style="color:var(--green)">JS8Call's box is empty${c.queue === 0 ? ', its queue is empty,' : ''} and nothing of ours is waiting.</span>`);
   el.innerHTML = lines.join('<br>');
   if (c.blocked) {
-    document.getElementById('txm-halted').style.display = '';
+    document.getElementById(c.can_halt ? 'txm-halt' : 'txm-halted').style.display = '';
     return;                                 // both stay disabled: no stacking
   }
   send.disabled = box.disabled = false;
@@ -414,6 +416,27 @@ async function checkJs8ForTx() {
     send.textContent = 'Send anyway (waits in JS8Call)';
     box.textContent = 'Replace box text';
   }
+}
+
+// Halt in JS8Call through its API (3.0.3+), after asking. Same as its Halt button:
+// stops a transmission and clears its box. JS8Call keeps its queue and loads the
+// next message from it, so the dialog shows what's left afterwards.
+async function js8Halt() {
+  let q = null;
+  try { const r = await fetch(`${API}/api/tx/waiting`); if (r.ok) q = await r.json(); } catch (e) {}
+  const left = q && q.queue ? `\n\nJS8Call has ${q.queue} more message${q.queue > 1 ? 's' : ''} queued: it loads the next one after the Halt (press Halt again to drop that too).` : '';
+  if (!confirm('Halt JS8Call now?\n\nSame as pressing Halt in JS8Call: stops the radio if it is transmitting and clears JS8Call\'s message box.' + left)) return;
+  let msg;
+  try {
+    const r = await fetch(`${API}/api/js8call/halt`, { method: 'POST' });
+    const j = await r.json().catch(() => ({}));
+    msg = r.ok ? `Halted. ${j.held_text || ''} ${j.waiting.length ? j.waiting.length + ' of ours still waiting.' : 'Nothing of ours is waiting.'}`
+               : (typeof j.detail === 'string' ? j.detail : 'Halt failed');
+  } catch (e) { msg = 'Could not reach the tracker.'; }
+  const held = document.getElementById('tx-log-held');
+  if (held) held.textContent = msg;
+  fetchTxLog();
+  if (_txPending && !_txPending.kind) { await checkJs8ForTx(); document.getElementById('txm-err').textContent = msg; }
 }
 
 async function txHalted() {
@@ -545,9 +568,24 @@ async function fetchTxLog() {
     return `<div class="tx-item"><div class="mono">${escHtml(t.text)}</div>
       <div class="tac-meta">${fmtAge(t.sent_at)} · ${state}${t.source !== 'composer' ? ' · ' + escHtml(t.source) : ''}</div></div>`;
   }).join('') : '<div class="tac-meta" style="padding:4px 0;">Nothing yet</div>';
-  const hb = document.getElementById('tx-log-halted');
-  if (hb) hb.style.display = anyWaiting ? '' : 'none';
+  const hb = document.getElementById('tx-log-halted'), hj = document.getElementById('tx-log-halt');
+  if (!anyWaiting) {
+    if (hb) hb.style.display = 'none';
+    if (hj) hj.style.display = 'none';
+    return;
+  }
+  // Something waits: ask JS8Call what it holds (settles the list), at most every 20 s
+  if (Date.now() - _txWaitCheckAt < 20000) return;
+  _txWaitCheckAt = Date.now();
+  let w;
+  try { const r = await fetch(`${API}/api/tx/waiting`); if (!r.ok) return; w = await r.json(); } catch (e) { return; }
+  if (!w.waiting.length) { _txWaitCheckAt = 0; return fetchTxLog(); }
+  if (hb) hb.style.display = w.can_halt ? 'none' : '';
+  if (hj) hj.style.display = w.can_halt ? '' : 'none';
+  const held = document.getElementById('tx-log-held');
+  if (held && w.held_text) held.textContent = w.held_text;
 }
+let _txWaitCheckAt = 0;
 
 // ── SNR quick row (Send tab): @GROUP SNR? by default, or a callsign ──
 const SNR_DEST_KEY = 'js8t_snr_dest';

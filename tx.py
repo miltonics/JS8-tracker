@@ -287,9 +287,13 @@ def waiting(cur: sqlite3.Cursor, now: datetime) -> list[dict]:
     return [{"id": r[0], "sent_at": r[1], "text": r[2], "source": r[3]} for r in rows]
 
 
-def clear_waiting(cur: sqlite3.Cursor, now: datetime) -> int:
-    """The operator pressed Halt in JS8Call: nothing of ours waits there any more."""
-    ids = [w["id"] for w in waiting(cur, now)]
+def clear_waiting(cur: sqlite3.Cursor, now: datetime, keep: int = 0) -> int:
+    """Stop counting all but the newest `keep` waiting sends. keep=0: the operator
+    pressed Halt in JS8Call (older JS8Call that can't report its queue). keep=N:
+    JS8Call holds N messages (box + queue), first in first out, so only our newest
+    N can still be among them; older ones went out unseen or were halted."""
+    rows = waiting(cur, now)
+    ids = [w["id"] for w in rows[: max(0, len(rows) - max(0, keep))]]
     cur.executemany("UPDATE tx_log SET cleared_at = ? WHERE id = ?", [(now.isoformat(), i) for i in ids])
     return len(ids)
 
