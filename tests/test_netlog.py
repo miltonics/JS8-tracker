@@ -98,3 +98,54 @@ def test_api(backend_module, temp_db):
     assert c.post("/api/netlog/999/mark", json={"call": "N8VOX", "action": "add"}).status_code == 404
     assert c.delete(f"/api/netlog/{log_id}").status_code == 200
     assert c.get(f"/api/netlog/{log_id}").status_code == 404
+
+
+def test_ack_checkins(backend_module, temp_db, monkeypatch):
+    """Ack check-ins: '@GROUP QSL CALL …' for the ones not acked yet, through the confirm token."""
+    pytest.importorskip("httpx")
+    import socket
+    import time
+    import core
+    import db
+    import tx
+    from fastapi.testclient import TestClient
+    ours, js8 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    ours.bind(("127.0.0.1", 0))
+    js8.bind(("127.0.0.1", 0))
+    monkeypatch.setattr(core, "_js8_api_sock", ours)
+    monkeypatch.setattr(core, "_js8_api_peer", {"addr": js8.getsockname(), "at": time.time()})
+    monkeypatch.setattr(core, "tx_pending", tx.PendingStore())
+    monkeypatch.setattr(core, "enqueue_lookup", lambda call: None)
+    c = TestClient(backend_module.app)
+    log_id = c.post("/api/netlog/start", json={"group": "@GHOSTNET", "back_min": 30}).json()["id"]
+    now = datetime.now(timezone.utc)
+    con = db.connect()
+    for i, (src, text) in enumerate([("AG7FQ", "CHECK IN ND"), ("KC1WCM/P", "CH IN NH"), ("KR4QMP", "CK IN")]):
+        con.execute("""INSERT INTO events (id, timestamp, source_station, group_name, raw_text, event_type,
+                       hearing_layer, confidence) VALUES (?, ?, ?, '@GHOSTNET', ?, 'group_message', 'direct', 'high')""",
+                    (f"e{i}", (now - timedelta(minutes=10 - i)).isoformat(), src, f"{src}: @GHOSTNET {text}"))
+    con.commit()
+    con.close()
+    c.post(f"/api/netlog/{log_id}/mark", json={"call": "KR4QMP", "action": "strike"})
+    p = c.post(f"/api/netlog/{log_id}/ack/prepare").json()
+    assert p["text"] == "@GHOSTNET QSL AG7FQ KC1WCM/P" and p["calls"] == ["AG7FQ", "KC1WCM"] and p["kind"] == "tx"
+    assert c.get(f"/api/netlog/{log_id}").json()["to_ack"] == 2           # preparing acks nothing
+    assert c.post("/api/tx/send", json={"token": p["token"]}).status_code == 200
+    con = db.connect()
+    assert tx.mark_keyed(con.cursor(), datetime.now(timezone.utc), "KE8SWO: @GHOSTNET QSL AG7FQ KC1WCM/P")   # went out
+    con.commit()
+    con.close()
+    d = c.get(f"/api/netlog/{log_id}").json()
+    assert d["to_ack"] == 0 and all(x["acked_at"] for x in d["checkins"])
+    assert c.post(f"/api/netlog/{log_id}/ack/prepare").status_code == 422      # nothing left
+    c.post(f"/api/netlog/{log_id}/mark", json={"call": "KR4QMP", "action": "clear"})   # put back
+    p2 = c.post(f"/api/netlog/{log_id}/ack/prepare").json()
+    assert p2["text"] == "@GHOSTNET QSL KR4QMP"
+    assert c.post("/api/tx/send", json={"token": p2["token"]}).status_code == 200
+    con = db.connect()
+    tx.clear_waiting(con.cursor(), datetime.now(timezone.utc))              # halted: doesn't count
+    con.commit()
+    con.close()
+    assert [x["call"] for x in c.get(f"/api/netlog/{log_id}").json()["checkins"] if not x["acked_at"]] == ["KR4QMP"]
+    ours.close()
+    js8.close()

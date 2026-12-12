@@ -519,6 +519,21 @@ def api_netlog_mark(log_id: int, body: NetLogMarkIn) -> dict:
     return {"ok": True}
 
 
+@router.post("/api/netlog/{log_id}/ack/prepare")
+def api_netlog_ack_prepare(log_id: int) -> dict:
+    """'@GROUP QSL CALL CALL …' for the check-ins not acked yet, as a transmit
+    confirmation (single-use token). Sends nothing."""
+    now = datetime.now(timezone.utc)
+    plan = _netlog_db(lambda cur: netlog.ack_plan(cur, _netlog_one(cur, log_id)))
+    try:
+        text = tx.check_text(plan["text"])
+    except tx.TxError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    token, exp = core.tx_pending.add(text, now, plan["source"])
+    return {"kind": "tx", "token": token, "expires_at": exp.isoformat(), "source": plan["source"],
+            "calls": plan["calls"], "warnings": plan["warnings"], **core._tx_preview(text)}
+
+
 @router.get("/api/netlog/{log_id}/export", response_class=PlainTextResponse)
 def api_netlog_export(log_id: int, anonymize: bool = Query(default=False)) -> PlainTextResponse:
     data = _netlog_db(lambda cur: _netlog_one(cur, log_id))

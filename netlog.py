@@ -12,6 +12,7 @@ Your own transmissions are not check-ins (you are net control).
 from __future__ import annotations
 
 import re
+import sqlite3
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -164,12 +165,51 @@ def checkins(cur, log: dict, my_call: str, now: datetime) -> dict:
                          "grid": None, "band": None, "messages": [], "report": m["note"] or "",
                          "source": "by hand", "note": m["note"]}
     out = sorted(by.values(), key=lambda s: s["first"])
+    done = acked(cur, log["id"])
+    for s in out:
+        s["acked_at"] = done.get(s["call"])
     for s in out + struck:
         s["snr_best"] = max(s["snr"]) if s["snr"] else None
         if not s["report"] and s["messages"]:
             s["report"] = s["messages"][-1]["text"]
         del s["snr"]
-    return {"log": log, "checkins": out, "struck": struck, "no_sender": no_sender, "count": len(out)}
+    return {"log": log, "checkins": out, "struck": struck, "no_sender": no_sender, "count": len(out),
+            "to_ack": sum(1 for s in out if not s["acked_at"])}
+
+
+ACK_MAX_CALLS = 10
+
+
+def acked(cur, log_id: int) -> dict:
+    """Calls acknowledged from this log -> when. From the tracker's own TX log
+    (source netack:<log>:<CALL,CALL>); a halted ack doesn't count."""
+    out: dict = {}
+    try:
+        rows = cur.execute(
+            """SELECT source, sent_at FROM tx_log WHERE source LIKE ? AND result = 'sent' AND cleared_at IS NULL
+               ORDER BY sent_at""", (f"netack:{int(log_id)}:%",)).fetchall()
+    except sqlite3.OperationalError:          # no TX log table (a bare test database)
+        return out
+    for source, sent_at in rows:
+        for c in source.split(":", 2)[2].split(","):
+            if c:
+                out[c] = sent_at
+    return out
+
+
+def ack_plan(cur, data: dict) -> dict:
+    """'@GROUP QSL CALL CALL …' for the check-ins not acked yet (at most ACK_MAX_CALLS, first come first)."""
+    done = acked(cur, data["log"]["id"])
+    todo = [c for c in data["checkins"] if c["call"] not in done]
+    if not todo:
+        raise NetLogError("Every check-in on this log has been acknowledged already.")
+    take = todo[:ACK_MAX_CALLS]
+    calls = [c["as_heard"] for c in take]
+    warnings = []
+    if len(todo) > len(take):
+        warnings.append(f"{len(todo) - len(take)} more not acked yet: press Ack again after this one.")
+    return {"text": f"{data['log']['group']} QSL {' '.join(calls)}", "calls": [c["call"] for c in take],
+            "source": f"netack:{data['log']['id']}:{','.join(c['call'] for c in take)}", "warnings": warnings}
 
 
 def format_log(data: dict, my_call: str = "", anonymize: bool = False) -> str:

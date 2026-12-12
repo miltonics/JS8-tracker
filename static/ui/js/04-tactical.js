@@ -367,7 +367,8 @@ function openTxModal(j, scheduleId, label, due) {
     : isAgn ? `Ask ${j.call}${j.likely ? ' (likely sender)' : ''} to repeat?`
     : (j.source || '').startsWith('snr-ask:') ? `Ask ${j.on_air.split(' ')[1]} how they hear you?`
     : (j.source || '').startsWith('snr-tell:') ? `Send ${j.on_air.split(' ')[1]} their SNR?`
-    : (j.source || '').startsWith('query:') ? 'Check for messages?' : 'Transmit this report?';
+    : (j.source || '').startsWith('query:') ? 'Check for messages?'
+    : (j.source || '').startsWith('netack:') ? `Acknowledge ${j.calls.length} check-in${j.calls.length === 1 ? '' : 's'}?` : 'Transmit this report?';
   document.getElementById('txm-onair').textContent = j.on_air;
   document.getElementById('txm-meta').textContent = _txEstText(j);
   const warns = [...(j.warnings || [])];

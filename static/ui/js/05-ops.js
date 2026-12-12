@@ -62,7 +62,7 @@ function _netlogTable(v, live) {
     <tr class="${c.source === 'by hand' ? 'hand' : ''}">
       <td class="tac-meta">${i + 1}</td>
       <td class="tac-meta" style="white-space:nowrap;">${escHtml(fmtTime(c.first))}</td>
-      <td><span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(c.call)}')">${escHtml(c.as_heard)}</span></td>
+      <td><span class="event-call src" style="cursor:pointer;" onclick="selectStation('${escHtml(c.call)}')">${escHtml(c.as_heard)}</span>${c.acked_at ? ` <span class="nl-ack" title="Acknowledged (QSL) ${escHtml(fmtTime(c.acked_at))}">✓</span>` : ''}</td>
       <td class="tac-meta">${escHtml(c.grid || '')}</td>
       <td class="tac-meta">${c.snr_best != null ? (c.snr_best > 0 ? '+' : '') + c.snr_best : ''}</td>
       <td class="rep" title="${escHtml(c.messages.map(m => fmtTime(m.ts) + ' ' + m.text).join('\n'))}">${escHtml(c.report || '')}${c.source === 'by hand' ? ' <span class="tac-meta">(by hand)</span>' : ''}${c.n > 1 ? ` <span class="tac-meta">×${c.n}</span>` : ''}</td>
@@ -76,6 +76,7 @@ function _netlogTable(v, live) {
       <span class="tac-meta">${escHtml(_fmtDT(L.started_at))} – ${L.ended_at ? escHtml(_fmtDT(L.ended_at)) : '<span class="nl-live">running</span>'}</span>
       <span class="tac-meta"><b style="color:var(--text);">${v.count}</b> check-in${v.count === 1 ? '' : 's'}</span>
       <span style="margin-left:auto;"></span>
+      ${live && v.to_ack ? `<button class="tac-btn" onclick="ackNetLog(${L.id})" title="Send ${escHtml(L.group)} QSL with the calls not acknowledged yet (shows the exact text first)">Ack ${v.to_ack} check-in${v.to_ack === 1 ? '' : 's'}…</button>` : ''}
       ${live ? `<button class="tac-btn" onclick="stopNetLog(${L.id})" title="Close the log (it stays saved)">■ Stop</button>` : `<button class="tac-btn" onclick="viewNetLog(null)">Close</button>`}
       <button class="tac-btn" id="nl-copy" onclick="exportNetLog(${L.id}, 'copy')">Copy text</button>
       <button class="tac-btn" id="nl-save" onclick="exportNetLog(${L.id}, 'save')">Save .txt</button>
@@ -118,6 +119,16 @@ async function stopNetLog(id) {
     _netlogView = id; fetchNetLog(true);
     if (_quiet && _quiet.quiet) prepareQuiet('off');
   }
+}
+
+// QSL the check-ins not acknowledged yet: one message, through the transmit confirm
+async function ackNetLog(id) {
+  try {
+    const r = await fetch(`${API}/api/netlog/${id}/ack/prepare`, { method: 'POST' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(typeof j.detail === 'string' ? j.detail : 'Cannot prepare'); return; }
+    openTxModal(j, null);
+  } catch (e) { alert('Could not reach the tracker'); }
 }
 
 async function markNetLog(id, call, action) {
