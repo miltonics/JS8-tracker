@@ -16,6 +16,26 @@ from typing import Optional
 
 SPEEDS = {"SLOW": 4, "NORMAL": 0, "FAST": 1, "TURBO": 2, "ULTRA": 8}
 SPEED_NAMES = {v: k.title() for k, v in SPEEDS.items()}
+
+# Decode floors (JS8Call-improved 3.0.3, JS8Submode.cpp rxSNRThreshold). SNR is
+# measured against the same 2500 Hz noise at every speed, so one reading is
+# comparable across speeds; the floor is what changes.
+DECODE_FLOOR = {"Turbo": -20, "Fast": -22, "Normal": -24, "Slow": -28}
+SPEED_MARGIN = 3
+
+
+def speed_advice(snrs) -> dict | None:
+    """The fastest speed the weaker of these SNRs clears by SPEED_MARGIN dB
+    (Ultra left out: not every JS8Call has it). None without readings."""
+    vals = [s for s in snrs if s is not None]
+    if not vals:
+        return None
+    w = min(vals)
+    for name in ("Turbo", "Fast", "Normal", "Slow"):
+        if w >= DECODE_FLOOR[name] + SPEED_MARGIN:
+            return {"speed": name, "weakest": w, "margin": w - DECODE_FLOOR[name], "ok": True}
+    slow = DECODE_FLOOR["Slow"]
+    return {"speed": "Slow" if w >= slow else None, "weakest": w, "margin": w - slow, "ok": False}
 DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 DUE_GRACE = timedelta(minutes=30)       # a missed start still asks for this long (or the net's duration)
 

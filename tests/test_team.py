@@ -73,6 +73,8 @@ def test_reachability_per_band(client, backend_module):
     assert bands["40m"]["i_hear"]["snr"] == -12          # latest decode SNR
     assert bands["40m"]["hears_me"]["snr"] == -8
     assert bands["40m"]["minutes_ago"] == 5
+    assert bands["40m"]["speed"]["speed"] == "Turbo"      # weaker way -12: Turbo with 8 dB to spare
+    assert bands["80m"]["speed"]["speed"] == "Fast"       # only -19 known
     assert bands["80m"]["path"] == "two-way"
     assert bands["80m"]["i_hear"]["snr"] is None
     assert bands["80m"]["hears_me"]["snr"] == -19

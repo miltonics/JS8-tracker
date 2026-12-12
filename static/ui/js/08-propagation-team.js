@@ -266,8 +266,12 @@ function _teamBandChip(b, best) {
   const parts = [];
   if (b.i_hear) parts.push(`rx ${_snrTxt(b.i_hear.snr) || '✓'}`);
   if (b.hears_me) parts.push(`tx ${_snrTxt(b.hears_me.snr)}`);
+  const sp = b.speed;
+  const spTxt = !sp ? '' : sp.ok ? ` · ${sp.speed} ok` : sp.speed ? ' · Slow, barely' : ' · too weak';
+  const spTitle = !sp ? '' : `\nSpeed: ${sp.ok ? 'fastest' : 'no'} speed with 3 dB to spare` + (sp.ok ? `: ${sp.speed}` : '')
+    + ` (from the ${b.path === 'two-way' ? 'weaker direction' : 'one direction known'}, ${sp.weakest} dB). Decode floors: Turbo -20, Fast -22, Normal -24, Slow -28 dB.`;
   const age = b.minutes_ago !== null && b.minutes_ago > 60 ? ` <span class="stale">· ${_minsTxt(b.minutes_ago)}</span>` : (b.minutes_ago !== null ? ` · ${_minsTxt(b.minutes_ago)}` : '');
-  return `<span class="team-band ${b.path} ${b.band === best ? 'best' : ''}" title="${escHtml(title)}">${escHtml(b.band === '?' ? 'band ?' : b.band)} <span class="arrow">${arrow}</span> ${escHtml(parts.join(' / '))}${age}</span>`;
+  return `<span class="team-band ${b.path} ${b.band === best ? 'best' : ''}" title="${escHtml(title + spTitle)}">${escHtml(b.band === '?' ? 'band ?' : b.band)} <span class="arrow">${arrow}</span> ${escHtml(parts.join(' / '))}${escHtml(spTxt)}${age}</span>`;
 }
 
 function renderTeam() {

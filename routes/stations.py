@@ -13,6 +13,7 @@ import commstat
 from models import utc_now
 from relay_finder import Hear, HearingGraph, find_relays
 import tx
+import nets
 from parsing import canonical_call
 from lookups import CA_DB_PATH, FCC_DB_PATH
 
@@ -530,6 +531,7 @@ def _team_member_status(cur: sqlite3.Cursor, call: str, my_call: str, minutes: i
             "hears_me": heard,
             "path": "two-way" if hear and heard else ("i-hear" if hear else "hears-me"),
             "minutes_ago": _minutes_ago(latest, now),
+            "speed": nets.speed_advice([hear["snr"] if hear else None, heard["snr"] if heard else None]),
         })
 
     # Events with no band come from the old 2237-only path; only show them

@@ -287,3 +287,14 @@ def test_one_off_api(client):
                                                 "notes": "done"}).status_code == 200
     assert client.post("/api/nets/plans", json={**GHOST, "id": pid, "on_date": past, "start_utc": "15:00"}).status_code == 422
     assert client.post("/api/nets/plans", json={**GHOST, "id": pid, "on_date": None}).status_code == 200  # back to weekly
+
+
+def test_speed_advice():
+    assert nets.speed_advice([None, None]) is None
+    assert nets.speed_advice([-5, -15]) == {"speed": "Turbo", "weakest": -15, "margin": 5, "ok": True}
+    assert nets.speed_advice([-19, None])["speed"] == "Fast"            # Turbo needs -17 or better
+    assert nets.speed_advice([-10, -21])["speed"] == "Normal"           # the weaker direction decides
+    assert nets.speed_advice([-25])["speed"] == "Slow" and nets.speed_advice([-25])["ok"]
+    barely = nets.speed_advice([-27])
+    assert barely == {"speed": "Slow", "weakest": -27, "margin": 1, "ok": False}
+    assert nets.speed_advice([-30])["speed"] is None
