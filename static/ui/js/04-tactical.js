@@ -117,6 +117,7 @@ async function fetchTactical(forceAll = false) {
     if (forceAll || _tacTab === 'send') { await fetchSnrRecent(); await fetchReplies(); }
     if (forceAll || _tacTab === 'coverage') await fetchCoverage();
     if (forceAll || _tacTab === 'forms') await fetchForms();
+    if (forceAll || _tacTab === 'statrep') await fetchStatReps();
     if (_tacTab === 'health') await fetchHealth(true);
     await fetchNetLog();
     await fetchWatch();

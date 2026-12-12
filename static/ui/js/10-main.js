@@ -59,7 +59,7 @@ const FitControl = L.Control.extend({
 new FitControl().addTo(map);
 
 // ── REPORTS ON THE MAP (⚑ button) ─────────────────────────
-// SPOT / SALUTE / POSREP / SITREP / CHECK-IN / WX / JAM reports drawn where
+// SPOT / SALUTE / POSREP / SITREP / CHECK-IN / WX / JAM reports and CommStat StatReps drawn where
 // they say they are. The ⚑ button under the fit button switches them on/off;
 // the choice is remembered in this browser.
 const MAP_REPORTS_KEY = 'js8t_map_reports';
@@ -133,8 +133,9 @@ function _visibleMapReports() {
 function reportColor(r) {
   const st = ((r.fields || {}).STATUS || '').toUpperCase();
   if (r.priority === 'emergency' || /^(EMERG|RED)/.test(st)) return '#ff4d4d';
-  if (/^(NEED|AMBER)/.test(st) || r.priority === 'urgent') return '#f0a030';
+  if (/^(NEED|AMBER|YELLOW)/.test(st) || r.priority === 'urgent') return '#f0a030';
   if (/^(GOOD|GREEN)/.test(st)) return '#4cd07d';
+  if (r.report_type === 'STATREP') return '#8a8fa0';
   return ({
     'SPOT': '#f0c040', 'SALUTE': '#ff8a3d', 'POSREP': '#40c8f0', 'SITREP': '#7aa2ff',
     'CHECK-IN': '#4cd07d', 'WX': '#9ad0ff', 'SWX': '#c08aff', 'JAM': '#ff4d4d',

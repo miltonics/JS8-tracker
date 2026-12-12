@@ -319,6 +319,87 @@ function toggleForm(id) {
   if (el.classList.contains('open')) _formOpen.add(id); else _formOpen.delete(id);
 }
 
+// ── COMMSTAT StatReps, alerts and acks (receive only) ──────
+let _srDays = 7;
+const _srOpen = new Set();
+
+function setSrDays(n, el) {
+  _srDays = n;
+  document.querySelectorAll('[data-srdays]').forEach(p => p.classList.toggle('active', p === el));
+  fetchStatReps();
+}
+
+function _srDot(st, title) {
+  return `<span class="mcf-dot ${st || ''}" title="${escHtml(title || st || 'status lost')}"></span>`;
+}
+
+async function fetchStatReps() {
+  const sel = document.getElementById('sr-group');
+  const want = sel.value;
+  let d;
+  try {
+    const r = await fetch(`${API}/api/statreps?days=${_srDays}${want ? '&group=' + encodeURIComponent(want) : ''}`);
+    if (!r.ok) return;
+    d = await r.json();
+  } catch (e) { return; }
+  if (!want) sel.innerHTML = '<option value="">all groups</option>' + d.groups.map(g =>
+    `<option value="${escHtml(g.group)}">${escHtml(g.group)} (${g.n})</option>`).join('');
+  sel.value = want;
+  const body = document.getElementById('statrep-body');
+  if (!d.reports.length && !d.alerts.length) {
+    body.innerHTML = '<div class="empty-state">No CommStat StatReps or alerts heard in this window.</div>';
+    return;
+  }
+  const t = d.latest;
+  const nSt = t.green + t.yellow + t.red + t.unknown;
+  const summary = `<div class="tac-meta" style="margin:2px 0 6px;">Latest status of ${nSt} station${nSt === 1 ? '' : 's'}:
+     ${_srDot('green')} ${t.green} &nbsp;${_srDot('yellow')} ${t.yellow} &nbsp;${_srDot('red')} ${t.red} &nbsp;${_srDot('unknown')} ${t.unknown}
+     · ${d.reports.length} StatRep${d.reports.length === 1 ? '' : 's'}${d.alerts.length ? ` · ${d.alerts.length} alert${d.alerts.length === 1 ? '' : 's'}` : ''}</div>`;
+  const alerts = d.alerts.map(a => `<div class="sr-alert ${escHtml(a.colour || '')}">
+      <b>ALERT</b> <span class="event-call src" onclick="selectStation('${escHtml(a.sender)}')">${escHtml(a.sender)}</span>
+      <span class="tac-meta">→ ${escHtml(a.to_call || '')} · ${escHtml(fmtAge(a.last_heard))}${a.report_id ? ' · ' + escHtml(a.report_id) : ''}</span>
+      <div><b>${escHtml(a.title || '')}</b> ${escHtml(a.remarks || '')}${a.partial ? ' <span class="ev-tac-badge">partial</span>' : ''}</div></div>`).join('');
+  const rows = d.reports.map(s => {
+    const notGreen = s.items.filter(i => i.status === 'yellow' || i.status === 'red');
+    const nUnknown = s.items.filter(i => i.status === 'unknown').length;
+    const grid = s.items.length ? `<div class="sr-items">${s.items.map(i =>
+      `<span class="sr-item ${i.status}" title="${escHtml(i.item)}: ${i.status} (${i.code})">${escHtml(i.item)}</span>`).join('')}</div>` : '';
+    const acks = s.acks.length ? `<div class="tac-meta">Acknowledged (RRSR) by ${s.acks.map(a =>
+      `<span class="event-call" onclick="selectStation('${escHtml(a.call)}')">${escHtml(a.call)}</span> ${escHtml(_fmtDT(a.at))}`).join(', ')}</div>` : '';
+    const via = s.via === 'internet' ? 'via the CommStat internet backbone' : s.via === 'forwarded'
+      ? `forwarded${s.forwarded_by ? ' by ' + escHtml(s.forwarded_by) : ''}` : '';
+    return `<div class="mcf-row ${_srOpen.has(s.id) ? 'open' : ''}" data-sr="${s.id}">
+      <div class="mcf-head" onclick="toggleStatRep(${s.id})">
+        ${_srDot(s.worst, s.worst ? 'worst item: ' + s.worst : 'status lost')}
+        <span class="tac-meta" style="white-space:nowrap;" title="last heard ${escHtml(s.last_heard)}">${fmtAge(s.last_heard)}</span>
+        <span class="event-call src" onclick="event.stopPropagation();selectStation('${escHtml(s.sender)}')">${escHtml(s.sender)}</span>
+        <span class="tac-meta">→ ${escHtml(s.to_call || '')}</span>
+        ${s.grid ? `<span class="tac-meta">${escHtml(s.grid)}</span>` : ''}
+        ${notGreen.length ? `<span class="sr-bad">${notGreen.map(i => escHtml(i.item) + ' ' + i.status).join(', ')}</span>` : ''}
+        ${nUnknown ? `<span class="tac-meta">${nUnknown} unknown</span>` : ''}
+        ${s.worst && !notGreen.length && !nUnknown ? '<span class="tac-meta">all green</span>' : ''}
+        ${s.remarks ? `<span style="color:var(--text);">“${escHtml(s.remarks)}”</span>` : ''}
+        ${s.acks.length ? `<span class="tac-meta" title="RRSR acks">✓${s.acks.length}</span>` : ''}
+        ${s.heard > 1 ? `<span class="tac-meta" title="heard ${s.heard} times">×${s.heard}</span>` : ''}
+        ${s.partial ? '<span class="ev-tac-badge" title="Frames missing: fields that did not arrive are left out">partial</span>' : ''}
+        ${s.via !== 'radio' ? `<span class="tac-meta">${s.via === 'internet' ? 'internet' : 'fwd'}</span>` : ''}
+      </div>
+      <div class="mcf-detail">
+        ${grid}${acks}
+        <div class="mcf-raw">${escHtml(s.raw || '')}</div>
+        <div class="tac-meta">${s.report_id ? 'ID ' + escHtml(s.report_id) + ' · ' : ''}${s.scope_name ? escHtml(s.scope_name) + ' · ' : ''}first heard ${escHtml(_fmtDT(s.first_heard))}${s.band ? ' · ' + escHtml(s.band) : ''}${s.snr != null ? ' · ' + (s.snr > 0 ? '+' : '') + s.snr + ' dB' : ''}${via ? ' · ' + via : ''}</div>
+      </div></div>`;
+  }).join('');
+  body.innerHTML = summary + alerts + rows;
+}
+
+function toggleStatRep(id) {
+  const el = document.querySelector(`[data-sr="${id}"]`);
+  if (!el) return;
+  el.classList.toggle('open');
+  if (el.classList.contains('open')) _srOpen.add(id); else _srOpen.delete(id);
+}
+
 // ── WATCHLIST and alerts ───────────────────────────────────
 let _watch = { items: [], hits: [], new: 0 };
 const _watchBeeped = new Set(JSON.parse(sessionStorage.getItem('js8t_watch_beeped') || '[]'));

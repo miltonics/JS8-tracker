@@ -52,6 +52,16 @@ Rule still applies: nothing is transmitted, no frequency changed and nothing pos
 - [x] 24. DOCTYPE: the page runs in standards mode (v0.9.19; checked tab by tab against quirks mode, only a few px of extra height on small-text lines)
 - [x] 25. JS8Call queue safety (v0.9.20): box check before every confirm, no stacking, Auto reply warning, waiting/went-out log, keyed matched by text (after 4 heartbeats queued overnight went out in a burst on 2026-12-11)
 
+From a look at other JS8 projects on GitHub (2026-12-11; ideas only, our own code):
+
+- [x] 26. CommStat StatReps, alerts and RRSR acks, receive only (v0.9.21, Traffic > StatRep and the map's ⚑ layer; 329 StatReps were already in DIRECTED.TXT)
+- [ ] 27. Use JS8Call 3.0.3's newer API calls: TX.GET_QUEUE_DEPTH, RIG.GET_PTT (with the message being sent), RIG.TX_HALT as a confirmed Halt button, RX.GET_FREE_OFFSETS
+- [ ] 28. Net control: "Ack check-ins" on the Net log builds @GROUP QSL CALL1 CALL2 … from the check-ins not yet acked, sent through the confirm dialog
+- [ ] 29. Clock drift check on the Health page: median time drift of stations heard recently, warn past about 0.5 s
+- [ ] 30. SNR compared fairly across speeds (decode floors differ: Turbo -18, Normal -24, Slow -28)
+- [ ] 31. Pick a net from a list: pre-fill a QSY plan from a net list file read at run time
+- [ ] 32. Desktop notifications for Watch hits (browser notifications, works offline)
+
 ## Still to do on the air
 
 - [x] @GHOSTNET SNR? (2026-12-10)

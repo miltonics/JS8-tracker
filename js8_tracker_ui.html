@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.20">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.21">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -440,6 +440,7 @@
       <div class="tac-tab in-group" data-group="traffic"        data-tactab="inbox"   onclick="switchTacTab('inbox')">Inbox</div>
       <div class="tac-tab in-group" data-group="traffic"        data-tactab="reports" onclick="switchTacTab('reports')">Reports</div>
       <div class="tac-tab in-group" data-group="traffic"        data-tactab="forms"   onclick="switchTacTab('forms')" title="MCForms heard on the air (e.g. @SITREP F!104 check-ins), decoded with your local form files">Forms</div>
+      <div class="tac-tab in-group" data-group="traffic"        data-tactab="statrep" onclick="switchTacTab('statrep')" title="CommStat StatReps, alerts and acks heard on the air (receive only)">StatRep</div>
       <div class="tac-tab in-group" data-group="traffic"        data-tactab="held"    onclick="switchTacTab('held')" title="Messages stations are holding for others (store and forward)">Held</div>
       <div class="tac-tab" data-group="nets"        data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
       <div class="tac-tab" data-group="nets"        data-tactab="netlog"  onclick="switchTacTab('netlog')" title="Net log: one button, everyone heard on the group is a check-in; export as text">Net log <span id="netlog-badge" class="tac-badge hidden">0</span></div>
@@ -571,6 +572,17 @@
         <select class="tac-input" id="form-type" onchange="fetchForms()" style="margin-left:6px;"><option value="">all forms</option></select>
       </div>
       <div id="forms-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
+    </div>
+    <div class="tac-view" id="tac-view-statrep">
+      <div class="tac-toolbar" style="flex-wrap:wrap;">
+        <span class="tac-meta">Last</span>
+        <div class="pill" data-srdays="1" onclick="setSrDays(1, this)">24h</div>
+        <div class="pill active" data-srdays="7" onclick="setSrDays(7, this)">7d</div>
+        <div class="pill" data-srdays="30" onclick="setSrDays(30, this)">30d</div>
+        <div class="pill" data-srdays="365" onclick="setSrDays(365, this)">1y</div>
+        <select class="tac-input" id="sr-group" onchange="fetchStatReps()" style="margin-left:6px;"><option value="">all groups</option></select>
+      </div>
+      <div id="statrep-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
     </div>
     <div class="tac-view" id="tac-view-coverage">
       <div class="tac-toolbar">
@@ -726,16 +738,16 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.20"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.20"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.20"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.20"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.20"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.20"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.20"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.20"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.20"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.20"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.20"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.21"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.21"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.21"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.21"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.21"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.21"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.21"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.21"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.21"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.21"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.21"></script>
 </body>
 </html>

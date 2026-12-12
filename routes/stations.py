@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 import db
+import commstat
 from models import utc_now
 from relay_finder import Hear, HearingGraph, find_relays
 import tx
@@ -719,6 +720,9 @@ def api_map_reports(
             params,
         ).fetchall()
         items = [core._report_row_to_dict(r) for r in rows]
+        con.row_factory = None
+        items += commstat.map_items(con.cursor(), start, end, band, limit)
     finally:
         con.close()
-    return {"items": items}
+    items.sort(key=lambda r: r.get("timestamp") or "", reverse=True)
+    return {"items": items[:limit]}

@@ -15,6 +15,7 @@ from digest_export import format_digest
 import nets
 import watch
 import mcforms
+import commstat
 
 import core
 
@@ -489,6 +490,17 @@ def api_forms(days: float = Query(default=30, gt=0, le=3650), form: Optional[str
         con.close()
     return {"forms": rows, "by_form": [{"id": f, "n": n, "title": (forms.get(f) or {}).get("title")} for f, n in counts],
             "folder": str(mcforms.FORMS_DIR), "folder_forms": len(forms)}
+
+
+@router.get("/api/statreps")
+def api_statreps(days: float = Query(default=7, gt=0, le=3650), group: Optional[str] = None,
+                 limit: int = Query(default=500, ge=1, le=2000)) -> dict:
+    """CommStat StatReps and alerts heard (receive only), with the RRSR acks for each report."""
+    con = db.connect()
+    try:
+        return commstat.listing(con.cursor(), days=days, group=group, limit=limit)
+    finally:
+        con.close()
 
 
 class WatchAddIn(BaseModel):

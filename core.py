@@ -32,6 +32,7 @@ import nets
 import coverage
 import watch
 import mcforms
+import commstat
 import alltxt
 import spaceweather
 from parsing import freq_to_band, GRID_RE, PacketParseResult, TYPE_DECODE
@@ -45,7 +46,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.20"
+BUILD_TAG = "js8-tracker-0.9.21"
 
 
 # JS8Call UDP JSON API (port 2239) — richer data, no fragmentation, includes grids
@@ -626,6 +627,16 @@ def sync_forms() -> None:
             print(f"[js8-tracker] forms: {n} new", flush=True)
     except Exception as exc:
         print(f"[js8-tracker] forms sync failed: {exc}", flush=True)
+    try:
+        con = db.connect()
+        try:
+            n = commstat.sync(con)
+        finally:
+            con.close()
+        if n:
+            print(f"[js8-tracker] CommStat: {n} new StatReps, alerts or acks", flush=True)
+    except Exception as exc:
+        print(f"[js8-tracker] CommStat sync failed: {exc}", flush=True)
 
 
 # ---- JS8Call's outgoing box and queue (read only) ----------------------------------
