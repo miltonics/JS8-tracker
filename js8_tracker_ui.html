@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.24">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.25">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -636,6 +636,10 @@
         <details id="qsy-form-wrap" class="tx-sched-form">
           <summary class="tac-meta" style="cursor:pointer;" id="qsy-form-title">Add a net</summary>
           <input type="hidden" id="qsy-id">
+          <div class="tx-row"><button class="tac-btn" onclick="document.getElementById('qsy-list-file').click()" title="Pick a net list CSV (for example Flrig-EMCOMM's HF_Digital_Nets.csv); it is read here, nothing is saved until you press Save net">Fill from a net list (CSV)…</button>
+            <input type="file" id="qsy-list-file" accept=".csv,text/csv,text/plain" style="display:none;" onchange="qsyLoadList(this)">
+            <label class="tac-meta"><input type="checkbox" id="qsy-list-js8" checked onchange="qsyLoadList()"> JS8 only</label></div>
+          <div id="qsy-list-rows"></div>
           <div class="tx-row"><label class="tx-lbl">Name</label><input class="tac-input" id="qsy-name" placeholder="GhostNet 40m" style="flex:1;"></div>
           <div class="tx-row"><label class="tx-lbl">Group</label><input class="tac-input" id="qsy-group" placeholder="@GHOSTNET (optional)" style="width:120px;text-transform:uppercase;"></div>
           <div class="tx-row"><label class="tx-lbl">Dial MHz</label><input class="tac-input" id="qsy-dial" placeholder="7.078" style="width:90px;">
@@ -739,16 +743,16 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.24"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.24"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.24"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.24"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.24"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.24"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.24"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.24"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.24"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.24"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.24"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.25"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.25"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.25"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.25"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.25"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.25"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.25"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.25"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.25"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.25"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.25"></script>
 </body>
 </html>

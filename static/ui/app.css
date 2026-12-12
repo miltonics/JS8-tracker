@@ -382,6 +382,10 @@ button:disabled { cursor: not-allowed; }
 .sr-alert.orange { border-color: #e67e22; background: rgba(230,126,34,0.08); }
 .sr-alert.red { border-color: #e74c3c; background: rgba(231,76,60,0.1); }
 .sr-alert.black { border-color: #ddd; background: rgba(0,0,0,0.35); }
+.qsy-listpick { max-height: 180px; overflow-y: auto; border: 1px solid rgba(128,128,128,0.2); margin: 4px 0; }
+.qsy-listrow { padding: 3px 6px; cursor: pointer; font-size: var(--fs-sm); border-bottom: 1px solid rgba(128,128,128,0.1); }
+.qsy-listrow:hover { background: rgba(120,160,255,0.08); }
+.qsy-listrow.picked { background: rgba(120,160,255,0.16); }
 .nl-ack { color: var(--green); font-size: 11px; }
 .mcf-raw { font-family: var(--mono); color: var(--text-mute); font-size: 11px; word-break: break-word; margin-top: 3px; }
 

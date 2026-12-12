@@ -38,6 +38,24 @@ def _plan(cur, plan_id: int) -> dict:
     return p
 
 
+class NetListIn(BaseModel):
+    text: str
+    js8_only: bool = True
+
+
+@router.post("/api/nets/parse-list")
+def api_nets_parse_list(body: NetListIn) -> dict:
+    """A net list CSV the operator picked, parsed into plan suggestions. Nothing is
+    stored: choosing one only fills the form."""
+    if len(body.text) > 2_000_000:
+        raise HTTPException(status_code=413, detail="that file is too big for a net list")
+    try:
+        rows = nets.parse_net_list(body.text, body.js8_only)
+    except Exception as exc:              # csv errors: say so instead of a 500
+        raise HTTPException(status_code=422, detail=f"could not read that as CSV: {exc}")
+    return {"rows": rows}
+
+
 @router.get("/api/nets/plans")
 def api_nets_plans() -> dict:
     now = datetime.now(timezone.utc)

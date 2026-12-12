@@ -8,6 +8,8 @@ only through the transmit confirm path.
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -347,3 +349,72 @@ def recent_freqs(cur: sqlite3.Cursor) -> list[dict]:
 
 def forget_freq(cur: sqlite3.Cursor, hz: int) -> bool:
     return cur.execute("DELETE FROM qsy_recent WHERE dial_hz = ?", (int(hz),)).rowcount > 0
+
+
+# ---- net lists (CSV the operator picks, read in memory, nothing stored) -----------
+
+_DAY_WORDS = {"MON": "MON", "TUE": "TUE", "WED": "WED", "THU": "THU", "FRI": "FRI", "SAT": "SAT", "SUN": "SUN"}
+_UTC_SPAN = re.compile(r"(\d{1,2}):?(\d{2})\s*(?:Z|UTC)?\s*[–\-]\s*(\d{1,2}):?(\d{2})\s*(?:Z|UTC)\b(?:\s+(MON|TUE|WED|THU|FRI|SAT|SUN)[A-Z]*)?", re.I)
+_UTC_AT = re.compile(r"\b(\d{1,2}):?(\d{2})\s*(?:Z|UTC)\b(?:\s+(MON|TUE|WED|THU|FRI|SAT|SUN)[A-Z]*)?", re.I)
+_JS8_OFFSET = re.compile(r"JS8(?:CALL)?[^@~0-9]{0,12}[@~≥>]?\s*(\d{3,4})\s*(?:HZ)?\b", re.I)
+_GROUP = re.compile(r"(@[A-Z][A-Z0-9]{1,15})\b")
+LIST_MAX_ROWS = 2000
+
+
+def _col(row: dict, *names: str) -> str:
+    for n in names:
+        for k, v in row.items():
+            if k and k.strip().lower() == n:
+                return (v or "").strip()
+    return ""
+
+
+def parse_net_list(text: str, js8_only: bool = True) -> list[dict]:
+    """Rows of a net list CSV (e.g. Flrig-EMCOMM's HF_Digital_Nets.csv: frequency_khz,
+    mode, name, schedule, comment) -> plan suggestions. UTC times are used only when
+    the list writes them as UTC (01:00–01:30Z FRI); local times stay in the notes."""
+    out = []
+    reader = csv.DictReader(io.StringIO(text))
+    for n, row in enumerate(reader):
+        if n >= LIST_MAX_ROWS:
+            break
+        name = _col(row, "name", "net", "title")
+        freq = _col(row, "frequency_khz", "frequency", "freq", "khz", "mhz", "dial")
+        sched = _col(row, "schedule", "time", "when")
+        comment = _col(row, "comment", "notes", "note", "description")
+        mode = _col(row, "mode", "modes")
+        blob = " ".join((name, mode, sched, comment))
+        if js8_only and "JS8" not in blob.upper():
+            continue
+        try:
+            f = float(freq.replace(",", "."))
+        except ValueError:
+            continue
+        dial_hz = round(f * 1e6) if f < 1000 else round(f * 1e3)       # MHz or kHz
+        if not 1_800_000 <= dial_hz <= 54_000_000 or not name:
+            continue
+        item = {"name": name[:60], "dial_hz": dial_hz, "group_name": None, "offset_hz": None, "days": None,
+                "start_utc": None, "duration_min": None, "schedule": sched, "comment": comment,
+                "notes": " · ".join(x for x in (sched, comment) if x)[:200]}
+        g = _GROUP.search(blob.upper())
+        if g:
+            item["group_name"] = g.group(1)
+        o = _JS8_OFFSET.search(blob)
+        if o and 300 <= int(o.group(1)) <= 3000:
+            item["offset_hz"] = int(o.group(1))
+        span = _UTC_SPAN.search(blob)
+        at = span or _UTC_AT.search(blob)
+        if at:
+            h, m = int(at.group(1)), int(at.group(2))
+            if h < 24 and m < 60:
+                item["start_utc"] = f"{h:02d}:{m:02d}"
+                if span:
+                    h2, m2 = int(span.group(3)), int(span.group(4))
+                    item["duration_min"] = ((h2 * 60 + m2) - (h * 60 + m)) % 1440 or None
+                day = at.group(5) if span else at.group(3)
+                if day:
+                    item["days"] = [_DAY_WORDS[day.upper()[:3]]]
+                elif re.search(r"\bDAILY\b", blob, re.I):
+                    item["days"] = list(DAYS)
+        out.append(item)
+    return out

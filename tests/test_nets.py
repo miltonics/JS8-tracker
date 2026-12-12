@@ -298,3 +298,35 @@ def test_speed_advice():
     barely = nets.speed_advice([-27])
     assert barely == {"speed": "Slow", "weakest": -27, "margin": 1, "ok": False}
     assert nets.speed_advice([-30])["speed"] is None
+
+
+NET_LIST = """tab,frequency_khz,mode,bw,name,schedule,comment
+Nets-D,7107,USB-D,3000,Test JS8 Net,Thu 8:00 PM,"01:00–01:30Z Fri · JS8Call @1500 Hz · @TESTNET check-ins"
+Nets-D,3575,USB-D,3000,Daily Bridge,Daily,13:30-14:00Z windows · JS8Call
+Nets-D,14078,USB-D,3000,Local time only,Wed 7:00 PM,JS8 net · weekly ET
+Nets-D,3570,USB-D,3000,Olivia Net,Wed,Olivia 8/250 @900 Hz
+Nets-D,abc,USB-D,3000,Bad freq,,JS8
+"""
+
+
+def test_parse_net_list():
+    rows = nets.parse_net_list(NET_LIST)
+    assert [r["name"] for r in rows] == ["Test JS8 Net", "Daily Bridge", "Local time only"]
+    a, b, c = rows
+    assert (a["dial_hz"], a["group_name"], a["offset_hz"], a["days"], a["start_utc"], a["duration_min"]) == \
+        (7107000, "@TESTNET", 1500, ["FRI"], "01:00", 30)
+    assert b["days"] == list(nets.DAYS) and b["start_utc"] == "13:30" and b["duration_min"] == 30
+    assert c["start_utc"] is None and c["days"] is None and "Wed 7:00 PM" in c["notes"]   # local time: by hand
+    olivia = [r for r in nets.parse_net_list(NET_LIST, js8_only=False) if r["name"] == "Olivia Net"][0]
+    assert olivia["group_name"] is None and olivia["offset_hz"] is None                  # "@900 Hz" is no group
+    assert nets.parse_net_list("") == []
+
+
+def test_parse_list_api(backend_module, temp_db):
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    c = TestClient(backend_module.app)
+    r = c.post("/api/nets/parse-list", json={"text": NET_LIST})
+    assert r.status_code == 200 and len(r.json()["rows"]) == 3
+    assert c.get("/api/nets/plans").json()["plans"] == []                    # nothing stored
+    assert c.post("/api/nets/parse-list", json={"text": "x" * 2_000_001}).status_code == 413

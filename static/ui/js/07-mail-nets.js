@@ -257,6 +257,46 @@ function qsyUseRig() {
   if (rig.offset_hz != null) document.getElementById('qsy-offset').value = rig.offset_hz;
 }
 
+// Net list CSV: read here, parsed by the tracker, nothing stored. Picking a row fills the form.
+let _qsyListText = null, _qsyListRows = [];
+async function qsyLoadList(input) {
+  if (input && input.files && input.files[0]) {
+    _qsyListText = await input.files[0].text();
+    input.value = '';
+  }
+  if (_qsyListText == null) return;
+  const el = document.getElementById('qsy-list-rows');
+  try {
+    const r = await fetch(`${API}/api/nets/parse-list`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: _qsyListText, js8_only: document.getElementById('qsy-list-js8').checked }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { el.innerHTML = `<div class="tac-meta" style="color:var(--red)">${escHtml(typeof j.detail === 'string' ? j.detail : 'Could not read the list')}</div>`; return; }
+    _qsyListRows = j.rows;
+  } catch (e) { return; }
+  el.innerHTML = _qsyListRows.length ? `<div class="qsy-listpick">${_qsyListRows.map((n, i) => `
+    <div class="qsy-listrow" onclick="qsyFillFromList(${i})" title="${escHtml(n.notes)}">
+      <b>${escHtml(n.name)}</b> <span class="tac-meta">${(n.dial_hz / 1e6).toFixed(4).replace(/0+$/, '')} MHz${n.group_name ? ' · ' + escHtml(n.group_name) : ''}
+      · ${n.start_utc ? escHtml(n.start_utc) + 'Z' + (n.days && n.days.length < 7 ? ' ' + n.days.join(',') : n.days ? ' daily' : '') : escHtml(n.schedule || 'no time')}</span></div>`).join('')}</div>
+    <div class="tac-meta">${_qsyListRows.length} net${_qsyListRows.length === 1 ? '' : 's'} · click one to fill the form, then check it and Save net. Times are filled only when the list gives them in UTC.</div>`
+    : '<div class="tac-meta">No nets in that file' + (document.getElementById('qsy-list-js8').checked ? ' that mention JS8' : '') + '.</div>';
+}
+
+function qsyFillFromList(i) {
+  const n = _qsyListRows[i];
+  if (!n) return;
+  resetNetForm();
+  document.getElementById('qsy-name').value = n.name;
+  document.getElementById('qsy-group').value = n.group_name || '';
+  document.getElementById('qsy-dial').value = (n.dial_hz / 1e6).toFixed(6).replace(/0+$/, '');
+  document.getElementById('qsy-offset').value = n.offset_hz ?? '';
+  if (n.days) document.querySelectorAll('.qsy-day').forEach(c => c.checked = n.days.includes(c.value));
+  document.getElementById('qsy-start').value = n.start_utc || '';
+  document.getElementById('qsy-duration').value = n.duration_min ?? '';
+  document.getElementById('qsy-notes').value = n.notes || '';
+  document.getElementById('qsy-form-title').textContent = `Add ${n.name} (from the list: check it, then Save net)`;
+  document.querySelectorAll('.qsy-listrow').forEach((el, k) => el.classList.toggle('picked', k === i));
+}
+
 function resetNetForm() {
   ['qsy-id', 'qsy-name', 'qsy-group', 'qsy-dial', 'qsy-offset', 'qsy-date', 'qsy-start', 'qsy-duration', 'qsy-hb', 'qsy-notes']
     .forEach(id => document.getElementById(id).value = '');

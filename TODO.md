@@ -59,7 +59,7 @@ From a look at other JS8 projects on GitHub (2026-12-11; ideas only, our own cod
 - [x] 28. Net control (v0.9.23): "Ack N check-ins…" on a running Net log sends @GROUP QSL CALL1 CALL2 … (up to 10, first come first) for the check-ins not acked yet, through the confirm dialog; ✓ marks acked calls; a halted ack doesn't count
 - [x] 29. Clock drift check: already on the Health page since v0.9.13 (median DT of the last 20 min of decodes in ALL.TXT, warn at 0.8 s, error at 1.5 s, plus NTP); nothing to add
 - [x] 30. Speed advice (v0.9.24), instead of "normalising" SNR: JS8's SNR is measured against the same 2500 Hz noise at every speed, so readings already compare across speeds; only the decode floor differs (3.0.3 source: Turbo -20, Fast -22, Normal -24, Slow -28, Ultra -18). Team band chips now say the fastest speed the weaker direction clears with 3 dB to spare
-- [ ] 31. Pick a net from a list: pre-fill a QSY plan from a net list file read at run time
+- [x] 31. Fill a net plan from a list (v0.9.25): QSY > Add a net > "Fill from a net list (CSV)…" reads a CSV you pick (e.g. Flrig-EMCOMM's HF_Digital_Nets.csv, GPL, not bundled), lists the JS8 nets, and fills name, dial, group, JS8 offset, and UTC day/time/length when the list gives them in UTC; nothing is stored until Save net
 - [ ] 32. Desktop notifications for Watch hits (browser notifications, works offline)
 
 ## Still to do on the air
