@@ -11,7 +11,7 @@ async function fetchNetLog(force) {
   const badge = document.getElementById('netlog-badge');
   badge.textContent = d.active ? d.active.count : 0;
   badge.classList.toggle('hidden', !d.active);
-  if (_tacTab !== 'netlog') return;
+  if (!tacShowing('netlog')) return;
   if (force || !_quiet || !fetchNetLog._qAt || Date.now() - fetchNetLog._qAt > 30000) { fetchNetLog._qAt = Date.now(); await fetchQuiet(); }
   let view = d.active;
   if (_netlogView != null && (!d.active || d.active.log.id !== _netlogView)) {
@@ -169,10 +169,6 @@ async function exportNetLog(id, action) {
 let _health = null;
 
 function openHealthTab() {
-  if (!_settings.panelsVisible.tactical) {
-    _settings.panelsVisible.tactical = true;
-    _applyPanelVisible('tactical', true);
-  }
   switchTacTab('health');
 }
 
@@ -189,7 +185,7 @@ async function fetchHealth(force) {
     : 'Everything checked is working. Click for details.';
   const badge = document.getElementById('health-badge');
   badge.textContent = bad.length; badge.classList.toggle('hidden', !bad.length); badge.classList.toggle('emerg', d.overall === 'err');
-  if (_tacTab !== 'health' && !force) return;
+  if (!tacShowing('health') && !force) return;
   document.getElementById('health-sum').textContent = (bad.length ? `${bad.length} need attention` : 'All good')
     + (d.at ? ` · checked ${fmtTime(d.at)}` : '') + (d.build ? ` · ${d.build}` : '')
     + (d.uptime_s ? ` · up ${d.uptime_s < 5400 ? Math.round(d.uptime_s / 60) + ' min' : (d.uptime_s / 3600).toFixed(1) + ' h'}` : '');
@@ -435,10 +431,6 @@ function watchMatches(e) {
 }
 
 function openWatchTab() {
-  if (!_settings.panelsVisible.tactical) {
-    _settings.panelsVisible.tactical = true;
-    _applyPanelVisible('tactical', true);
-  }
   switchTacTab('watch');
 }
 
@@ -460,7 +452,7 @@ async function fetchWatch() {
   watchNotify(d.hits, _watchPrimed);
   _watchPrimed = true;
   if (itemsChanged) renderEvents();
-  if (_tacTab === 'watch') renderWatch();
+  if (tacShowing('watch')) renderWatch();
 }
 
 // Desktop notifications (browser Notification API; 127.0.0.1 counts as a secure page).

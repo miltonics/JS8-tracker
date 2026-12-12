@@ -11,14 +11,10 @@ async function fetchProp() {
     _propData = await r.json();
   } catch (e) { return; }
   renderSolarChip();
-  if (_tacTab === 'prop') renderProp();
+  if (tacShowing('prop')) renderProp();
 }
 
 function openPropTab() {
-  if (!_settings.panelsVisible.tactical) {
-    _settings.panelsVisible.tactical = true;
-    _applyPanelVisible('tactical', true);
-  }
   switchTacTab('prop');
 }
 

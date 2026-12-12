@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.27">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.28">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -110,8 +110,12 @@
     <div class="ptoggle active" id="pt-stations" onclick="togglePanel('stations')">Stations</div>
     <div class="ptoggle active" id="pt-map"      onclick="togglePanel('map')">Map</div>
     <div class="ptoggle active" id="pt-events"   onclick="togglePanel('events')">Events</div>
-    <div class="ptoggle active" id="pt-tactical" onclick="togglePanel('tactical')" title="Tactical digest, inbox, reports & nets">Tactical <span id="tac-badge" class="tac-badge hidden">0</span></div>
+    <div class="ptoggle" id="pt-traffic" onclick="togglePanel('traffic')" title="What is coming in: digest, messages, reports, forms, StatReps, held traffic">Traffic <span id="tac-badge" class="tac-badge hidden">0</span></div>
+    <div class="ptoggle" id="pt-nets" onclick="togglePanel('nets')" title="Nets: who is on, the net log, frequency switching, your team">Nets <span class="tac-badge hidden" data-groupbadge="nets"></span></div>
+    <div class="ptoggle" id="pt-mine" onclick="togglePanel('mine')" title="Your station: send, your JS8Call mail, the watchlist, health">My station <span class="tac-badge hidden" data-groupbadge="mine"></span></div>
+    <div class="ptoggle" id="pt-prop" onclick="togglePanel('prop')" title="Solar, bands and who hears whom">Propagation <span class="tac-badge hidden" data-groupbadge="prop"></span></div>
     <div class="ptoggle" id="pt-graph" onclick="togglePanel('graph')" title="Network graph">Graph</div>
+    <span class="tac-rx-tag" style="margin:0 4px;" title="Transmits, frequency changes and posts happen only after you confirm each one">TX: CONFIRM</span>
     <div class="ptoggle-sep"></div>
     <div class="ptoggle" id="pt-replay" onclick="openReplaySetup()" title="Replay historical traffic">Replay</div>
     <div class="ptoggle-sep"></div>
@@ -419,42 +423,18 @@
   </div>
   </div>
 
-  <div class="drag-handle" id="drag-tactical" title="Drag to resize"></div>
-
-  <!-- TACTICAL CONSOLE PANEL -->
-  <div class="panel" id="panel-tactical">
-    <div class="panel-header">
-      <span class="panel-title">Tactical Console</span>
-      <div style="display:flex;align-items:center;gap:6px;">
-        <span class="tac-rx-tag" title="Transmits, frequency changes and posts happen only after you confirm each one">TX: CONFIRM</span>
-        <button class="tac-btn" onclick="fetchTactical(true)" title="Refresh tactical views">↻</button>
-      </div>
-    </div>
-    <div class="tac-groups">
-      <div class="tac-group active" data-tacgroup="traffic" onclick="switchTacGroup('traffic')" title="What is coming in: digest, messages, reports, forms, held traffic">Traffic <span class="tac-badge hidden" data-groupbadge="traffic"></span></div>
-      <div class="tac-group" data-tacgroup="nets" onclick="switchTacGroup('nets')" title="Nets: who is on, the net log, frequency switching, your team">Nets <span class="tac-badge hidden" data-groupbadge="nets"></span></div>
-      <div class="tac-group" data-tacgroup="mine" onclick="switchTacGroup('mine')" title="Your station: send, your JS8Call mail, the watchlist">My station <span class="tac-badge hidden" data-groupbadge="mine"></span></div>
-      <div class="tac-group" data-tacgroup="prop" onclick="switchTacGroup('prop')" title="Solar, bands and who hears whom">Propagation <span class="tac-badge hidden" data-groupbadge="prop"></span></div>
-    </div>
+  <div class="drag-handle hidden" id="drag-traffic" title="Drag to resize"></div>
+  <div class="panel tac-panel hidden" id="panel-traffic" data-tacgroup="traffic">
     <div class="tac-tabs">
-      <div class="tac-tab active in-group" data-group="traffic" data-tactab="digest"  onclick="switchTacTab('digest')">Digest</div>
-      <div class="tac-tab in-group" data-group="traffic"        data-tactab="inbox"   onclick="switchTacTab('inbox')">Inbox</div>
-      <div class="tac-tab in-group" data-group="traffic"        data-tactab="reports" onclick="switchTacTab('reports')">Reports</div>
-      <div class="tac-tab in-group" data-group="traffic"        data-tactab="forms"   onclick="switchTacTab('forms')" title="MCForms heard on the air (e.g. @SITREP F!104 check-ins), decoded with your local form files">Forms</div>
-      <div class="tac-tab in-group" data-group="traffic"        data-tactab="statrep" onclick="switchTacTab('statrep')" title="CommStat StatReps, alerts and acks heard on the air (receive only)">StatRep</div>
-      <div class="tac-tab in-group" data-group="traffic"        data-tactab="held"    onclick="switchTacTab('held')" title="Messages stations are holding for others (store and forward)">Held</div>
-      <div class="tac-tab" data-group="nets"        data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
-      <div class="tac-tab" data-group="nets"        data-tactab="netlog"  onclick="switchTacTab('netlog')" title="Net log: one button, everyone heard on the group is a check-in; export as text">Net log <span id="netlog-badge" class="tac-badge hidden">0</span></div>
-      <div class="tac-tab" data-group="nets"        data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
-      <div class="tac-tab" data-group="nets"        data-tactab="team"    onclick="switchTacTab('team')">Team</div>
-      <div class="tac-tab" data-group="mine"        data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
-      <div class="tac-tab" data-group="mine"        data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
-      <div class="tac-tab" data-group="mine"        data-tactab="watch"   onclick="switchTacTab('watch')" title="Watchlist: callsigns, groups and keywords, and when they were heard">Watch <span id="watch-badge" class="tac-badge emerg hidden">0</span></div>
-      <div class="tac-tab" data-group="mine" data-tactab="health" onclick="switchTacTab('health')" title="Health check: is everything the tracker needs working?">Health <span id="health-badge" class="tac-badge hidden">!</span></div>
-      <div class="tac-tab" data-group="prop"        data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
-      <div class="tac-tab" data-group="prop"        data-tactab="coverage" onclick="switchTacTab('coverage')" title="Who hears you and who you hear: per station, grid and hour, both directions">Coverage</div>
+      <div class="tac-tab" data-group="traffic" data-tactab="digest"  onclick="switchTacTab('digest')">Digest</div>
+      <div class="tac-tab" data-group="traffic" data-tactab="inbox"   onclick="switchTacTab('inbox')">Inbox</div>
+      <div class="tac-tab" data-group="traffic" data-tactab="reports" onclick="switchTacTab('reports')">Reports</div>
+      <div class="tac-tab" data-group="traffic" data-tactab="forms"   onclick="switchTacTab('forms')" title="MCForms heard on the air (e.g. @SITREP F!104 check-ins), decoded with your local form files">Forms</div>
+      <div class="tac-tab" data-group="traffic" data-tactab="statrep" onclick="switchTacTab('statrep')" title="CommStat StatReps, alerts and acks heard on the air (receive only)">StatRep</div>
+      <div class="tac-tab" data-group="traffic" data-tactab="held"    onclick="switchTacTab('held')" title="Messages stations are holding for others (store and forward)">Held</div>
+      <span class="tac-tabs-tools"><button class="tac-btn" onclick="fetchTactical(true)" title="Refresh">↻</button><span class="tac-close" onclick="togglePanel('traffic')" title="Close Traffic">✕</span></span>
     </div>
-    <div class="tac-view active" id="tac-view-digest">
+    <div class="tac-view" id="tac-view-digest">
       <div class="tac-toolbar" id="tac-export-bar">
         <span class="tac-meta">Export</span>
         <div class="pill active" data-xscope="reports" onclick="setExportScope('reports', this)" title="Summary, priority traffic, reports, messages, bulletins, nets">Reports</div>
@@ -469,6 +449,51 @@
         <div class="empty-state">Loading digest…</div>
       </div>
     </div>
+    <div class="tac-view" id="tac-view-inbox">
+      <div class="tac-toolbar">
+        <div class="pill active" data-sfkind="all" onclick="setInboxKind('all', this)">All</div>
+        <div class="pill" data-sfkind="mail" onclick="setInboxKind('mail', this)">Mail</div>
+        <div class="pill" data-sfkind="queries" onclick="setInboxKind('queries', this)">Queries</div>
+        <div class="pill" data-sfkind="bulletin" onclick="setInboxKind('bulletin', this)">Bulletins</div>
+        <input class="tac-input" id="tac-inbox-call" placeholder="Call filter" style="width:86px;margin-left:auto;" oninput="renderInboxFilterCall(this.value)">
+      </div>
+      <div id="tac-inbox-mailbox"></div>
+      <div id="tac-inbox-list" style="flex:1;overflow-y:auto;"></div>
+    </div>
+    <div class="tac-view" id="tac-view-reports">
+      <div class="tac-toolbar" id="tac-report-filters">
+        <div class="pill active" data-rtype="ALL" onclick="setReportFilter('ALL', this)">All</div>
+        <div class="pill" data-rtype="CHECK-IN" onclick="setReportFilter('CHECK-IN', this)">Check-In</div>
+        <div class="pill" data-rtype="SITREP" onclick="setReportFilter('SITREP', this)">SITREP</div>
+        <div class="pill" data-rtype="SALUTE" onclick="setReportFilter('SALUTE', this)">SALUTE</div>
+        <div class="pill" data-rtype="POSREP" onclick="setReportFilter('POSREP', this)">POSREP</div>
+        <div class="pill" data-rtype="SPOT" onclick="setReportFilter('SPOT', this)">SPOT</div>
+        <div class="pill" data-rtype="WX" onclick="setReportFilter('WX', this)">WX</div>
+      </div>
+      <div id="tac-reports-list" style="flex:1;overflow-y:auto;"></div>
+    </div>
+    <div class="tac-view" id="tac-view-forms">
+      <div class="tac-toolbar" style="flex-wrap:wrap;">
+        <span class="tac-meta">Last</span>
+        <div class="pill" data-formdays="1" onclick="setFormDays(1, this)">24h</div>
+        <div class="pill" data-formdays="7" onclick="setFormDays(7, this)">7d</div>
+        <div class="pill active" data-formdays="30" onclick="setFormDays(30, this)">30d</div>
+        <div class="pill" data-formdays="365" onclick="setFormDays(365, this)">1y</div>
+        <select class="tac-input" id="form-type" onchange="fetchForms()" style="margin-left:6px;"><option value="">all forms</option></select>
+      </div>
+      <div id="forms-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
+    </div>
+    <div class="tac-view" id="tac-view-statrep">
+      <div class="tac-toolbar" style="flex-wrap:wrap;">
+        <span class="tac-meta">Last</span>
+        <div class="pill" data-srdays="1" onclick="setSrDays(1, this)">24h</div>
+        <div class="pill active" data-srdays="7" onclick="setSrDays(7, this)">7d</div>
+        <div class="pill" data-srdays="30" onclick="setSrDays(30, this)">30d</div>
+        <div class="pill" data-srdays="365" onclick="setSrDays(365, this)">1y</div>
+        <select class="tac-input" id="sr-group" onchange="fetchStatReps()" style="margin-left:6px;"><option value="">all groups</option></select>
+      </div>
+      <div id="statrep-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
+    </div>
     <div class="tac-view" id="tac-view-held">
       <div class="tac-toolbar">
         <div class="pill active" data-heldstatus="open" onclick="setHeldStatus('open', this)" title="Stored, announced or requested: not picked up yet">Waiting</div>
@@ -479,6 +504,84 @@
       <div id="held-list" style="flex:1;overflow-y:auto;">
         <div class="empty-state">Loading…</div>
       </div>
+    </div>
+  </div>
+
+  <div class="drag-handle hidden" id="drag-nets" title="Drag to resize"></div>
+  <div class="panel tac-panel hidden" id="panel-nets" data-tacgroup="nets">
+    <div class="tac-tabs">
+      <div class="tac-tab" data-group="nets" data-tactab="nets"    onclick="switchTacTab('nets')">Nets</div>
+      <div class="tac-tab" data-group="nets" data-tactab="netlog"  onclick="switchTacTab('netlog')" title="Net log: one button, everyone heard on the group is a check-in; export as text">Net log <span id="netlog-badge" class="tac-badge hidden">0</span></div>
+      <div class="tac-tab" data-group="nets" data-tactab="qsy"     onclick="switchTacTab('qsy')" title="Net switcher: change frequency and speed for scheduled nets (every change is confirmed)">QSY</div>
+      <div class="tac-tab" data-group="nets" data-tactab="team"    onclick="switchTacTab('team')">Team</div>
+      <span class="tac-tabs-tools"><button class="tac-btn" onclick="fetchTactical(true)" title="Refresh">↻</button><span class="tac-close" onclick="togglePanel('nets')" title="Close Nets">✕</span></span>
+    </div>
+    <div class="tac-view" id="tac-view-nets">
+      <div class="tac-toolbar">
+        <input class="tac-input" id="tac-pin-net-input" placeholder="@NETNAME" style="width:105px;">
+        <button class="tac-btn" onclick="pinNewNet()">+ Pin Net</button>
+      </div>
+      <div class="tac-net-strip" id="tac-net-strip"></div>
+      <div id="tac-net-detail" style="flex:1;overflow-y:auto;"></div>
+    </div>
+    <div class="tac-view" id="tac-view-netlog">
+      <div id="netlog-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
+    </div>
+    <div class="tac-view" id="tac-view-qsy">
+      <div class="tac-toolbar">
+        <span class="tac-meta" id="qsy-rig">Rig: …</span>
+        <button class="tac-btn" style="margin-left:auto;" onclick="readRig()" title="Ask JS8Call for dial, offset and speed (read-only)">Read rig</button>
+      </div>
+      <div id="qsy-body" style="flex:1;overflow-y:auto;padding:6px 8px;">
+        <div id="qsy-session"></div>
+        <div class="tac-section-hdr"><span>Nets</span><span id="qsy-count"></span></div>
+        <div id="qsy-list"><div class="tac-meta">Loading…</div></div>
+        <details id="qsy-form-wrap" class="tx-sched-form">
+          <summary class="tac-meta" style="cursor:pointer;" id="qsy-form-title">Add a net</summary>
+          <input type="hidden" id="qsy-id">
+          <div class="tx-row"><button class="tac-btn" onclick="document.getElementById('qsy-list-file').click()" title="Pick a net list CSV (for example Flrig-EMCOMM's HF_Digital_Nets.csv); it is read here, nothing is saved until you press Save net">Fill from a net list (CSV)…</button>
+            <input type="file" id="qsy-list-file" accept=".csv,text/csv,text/plain" style="display:none;" onchange="qsyLoadList(this)">
+            <label class="tac-meta"><input type="checkbox" id="qsy-list-js8" checked onchange="qsyLoadList()"> JS8 only</label></div>
+          <div id="qsy-list-rows"></div>
+          <div class="tx-row"><label class="tx-lbl">Name</label><input class="tac-input" id="qsy-name" placeholder="GhostNet 40m" style="flex:1;"></div>
+          <div class="tx-row"><label class="tx-lbl">Group</label><input class="tac-input" id="qsy-group" placeholder="@GHOSTNET (optional)" style="width:120px;text-transform:uppercase;"></div>
+          <div class="tx-row"><label class="tx-lbl">Dial MHz</label><input class="tac-input" id="qsy-dial" placeholder="7.078" style="width:90px;">
+            <button class="tac-btn" onclick="qsyUseRig()" title="Fill in what the rig is on now">Use current</button></div>
+          <div class="tx-row"><label class="tx-lbl">Offset Hz</label><input class="tac-input" id="qsy-offset" type="number" placeholder="leave" style="width:70px;">
+            <label class="tx-lbl">Speed</label><select class="tac-input" id="qsy-speed"><option value="">leave</option><option>SLOW</option><option>NORMAL</option><option>FAST</option><option>TURBO</option><option>ULTRA</option></select></div>
+          <div class="tx-row"><label class="tx-lbl">Days</label><span id="qsy-days"></span></div>
+          <div class="tx-row"><label class="tx-lbl">Or once</label><input class="tac-input" id="qsy-date" type="date" style="width:140px;" onchange="qsyDateChanged()" title="A one-off net on this date only (UTC date); the days above are then ignored">
+            <span class="tac-meta">UTC, blank = weekly</span></div>
+          <div class="tx-row"><label class="tx-lbl">Start UTC</label><input class="tac-input" id="qsy-start" placeholder="HH:MM, blank = by hand" style="width:140px;">
+            <label class="tx-lbl">Length min</label><input class="tac-input" id="qsy-duration" type="number" placeholder="stay" style="width:60px;"></div>
+          <div class="tx-row"><label class="tx-lbl">Heartbeat</label><input class="tac-input" id="qsy-hb" type="number" placeholder="none" style="width:60px;"> <span class="tac-meta">min (asks each time)</span></div>
+          <div class="tx-row"><label class="tac-meta" title="With the switch, also turn off JS8Call's auto reply, HB networking, HB acknowledgements and heartbeat timer; the Return puts back what was on. Both shown in the confirm first."><input type="checkbox" id="qsy-quiet"> Quiet during the net (auto reply and HB networking off, back on at Return)</label></div>
+          <div class="tx-row"><input class="tac-input" id="qsy-notes" placeholder="Notes (optional)" style="flex:1;"></div>
+          <div class="tx-row"><button class="tac-btn" onclick="saveNetPlan()">Save net</button><button class="tac-btn" onclick="resetNetForm()">Clear</button></div>
+          <div class="tac-meta">When a net starts, this page asks before changing frequency, and asks again at its end to go back. Nothing changes while the page is closed.</div>
+        </details>
+      </div>
+    </div>
+    <div class="tac-view" id="tac-view-team">
+      <div class="tac-toolbar">
+        <input class="tac-input" id="team-add-call" placeholder="Callsign" style="width:80px;" onkeydown="if(event.key==='Enter')addTeamMember()">
+        <input class="tac-input" id="team-add-name" placeholder="Name / role (optional)" style="flex:1;min-width:90px;" onkeydown="if(event.key==='Enter')addTeamMember()">
+        <button class="tac-btn" id="team-add-btn" onclick="addTeamMember()">Add</button>
+      </div>
+      <div id="team-list" style="flex:1;overflow-y:auto;">
+        <div class="empty-state">Loading team…</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="drag-handle hidden" id="drag-mine" title="Drag to resize"></div>
+  <div class="panel tac-panel hidden" id="panel-mine" data-tacgroup="mine">
+    <div class="tac-tabs">
+      <div class="tac-tab" data-group="mine" data-tactab="send"    onclick="switchTacTab('send')" title="Compose and transmit a report through JS8Call (every send is confirmed)">Send</div>
+      <div class="tac-tab" data-group="mine" data-tactab="mail"    onclick="switchTacTab('mail')" title="Your JS8Call inbox: messages for you, held for others, and posted by you">Mail <span id="mail-badge" class="tac-badge hidden">0</span></div>
+      <div class="tac-tab" data-group="mine" data-tactab="watch"   onclick="switchTacTab('watch')" title="Watchlist: callsigns, groups and keywords, and when they were heard">Watch <span id="watch-badge" class="tac-badge emerg hidden">0</span></div>
+      <div class="tac-tab" data-group="mine" data-tactab="health" onclick="switchTacTab('health')" title="Health check: is everything the tracker needs working?">Health <span id="health-badge" class="tac-badge hidden">!</span></div>
+      <span class="tac-tabs-tools"><button class="tac-btn" onclick="fetchTactical(true)" title="Refresh">↻</button><span class="tac-close" onclick="togglePanel('mine')" title="Close My station">✕</span></span>
     </div>
     <div class="tac-view" id="tac-view-send">
       <div class="tac-toolbar">
@@ -535,68 +638,6 @@
         <div id="tx-log-list"><div class="tac-meta" style="padding:4px 0;">Nothing yet</div></div>
       </div>
     </div>
-    <div class="tac-view" id="tac-view-watch">
-      <div class="tac-toolbar" style="flex-wrap:wrap;gap:4px;">
-        <select class="tac-input" id="watch-kind" title="What to watch for">
-          <option value="call">Callsign</option><option value="group">Group</option><option value="keyword">Keyword</option></select>
-        <input class="tac-input" id="watch-value" placeholder="KJ4MZ, @GHOSTNET or EMERGENCY" style="flex:1;min-width:140px;text-transform:uppercase;"
-               onkeydown="if(event.key==='Enter')addWatch()">
-        <label class="tac-meta" title="Beep when this one is heard (off unless you tick it)"><input type="checkbox" id="watch-sound"> sound</label>
-        <button class="tac-btn" onclick="addWatch()">Add</button>
-        <label class="tac-meta" id="watch-notify-lbl" title="A desktop notification for each new hit while this page is in the background (the browser's own, works offline; it asks for permission once)"><input type="checkbox" id="watch-notify" onchange="setWatchNotify(this)"> desktop notifications</label>
-      </div>
-      <div style="flex:1;overflow-y:auto;padding:4px 8px;">
-        <div id="watch-items"></div>
-        <div class="tac-section-hdr"><span>Heard</span>
-          <span><button class="tac-btn" onclick="markWatchSeen()" title="Clear the new count">Mark all seen</button></span></div>
-        <div id="watch-hits"><div class="tac-meta">Nothing yet.</div></div>
-        <div class="tac-meta" style="margin-top:6px;">Callsigns match as sender, recipient or anywhere in the text (with or without /P-style suffixes); keywords match whole words. Only live traffic alerts; your own transmissions don't.</div>
-      </div>
-    </div>
-    <div class="tac-view" id="tac-view-health">
-      <div class="tac-toolbar">
-        <span class="tac-meta" id="health-sum">Checking…</span>
-        <span style="margin-left:auto;"></span>
-        <button class="tac-btn" onclick="fetchHealth(true)" title="Check again now">↻ Check now</button>
-      </div>
-      <div id="health-body" style="flex:1;overflow-y:auto;padding:4px 8px;"></div>
-    </div>
-    <div class="tac-view" id="tac-view-netlog">
-      <div id="netlog-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
-    </div>
-    <div class="tac-view" id="tac-view-forms">
-      <div class="tac-toolbar" style="flex-wrap:wrap;">
-        <span class="tac-meta">Last</span>
-        <div class="pill" data-formdays="1" onclick="setFormDays(1, this)">24h</div>
-        <div class="pill" data-formdays="7" onclick="setFormDays(7, this)">7d</div>
-        <div class="pill active" data-formdays="30" onclick="setFormDays(30, this)">30d</div>
-        <div class="pill" data-formdays="365" onclick="setFormDays(365, this)">1y</div>
-        <select class="tac-input" id="form-type" onchange="fetchForms()" style="margin-left:6px;"><option value="">all forms</option></select>
-      </div>
-      <div id="forms-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
-    </div>
-    <div class="tac-view" id="tac-view-statrep">
-      <div class="tac-toolbar" style="flex-wrap:wrap;">
-        <span class="tac-meta">Last</span>
-        <div class="pill" data-srdays="1" onclick="setSrDays(1, this)">24h</div>
-        <div class="pill active" data-srdays="7" onclick="setSrDays(7, this)">7d</div>
-        <div class="pill" data-srdays="30" onclick="setSrDays(30, this)">30d</div>
-        <div class="pill" data-srdays="365" onclick="setSrDays(365, this)">1y</div>
-        <select class="tac-input" id="sr-group" onchange="fetchStatReps()" style="margin-left:6px;"><option value="">all groups</option></select>
-      </div>
-      <div id="statrep-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
-    </div>
-    <div class="tac-view" id="tac-view-coverage">
-      <div class="tac-toolbar">
-        <span class="tac-meta">Last</span>
-        <div class="pill" data-covdays="1" onclick="setCovDays(1, this)">24h</div>
-        <div class="pill active" data-covdays="7" onclick="setCovDays(7, this)">7d</div>
-        <div class="pill" data-covdays="30" onclick="setCovDays(30, this)">30d</div>
-        <div class="pill" data-covdays="365" onclick="setCovDays(365, this)">1y</div>
-        <select class="tac-input" id="cov-band" onchange="fetchCoverage()" style="margin-left:6px;"><option value="">all bands</option></select>
-      </div>
-      <div id="cov-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
-    </div>
     <div class="tac-view" id="tac-view-mail">
       <div class="tac-toolbar">
         <div class="pill active" data-mailview="for_me" onclick="setMailView('for_me', this)">For me <span id="mail-c-for_me"></span></div>
@@ -625,40 +666,40 @@
         <div class="tac-meta" id="mail-path" style="margin-top:8px;"></div>
       </div>
     </div>
-    <div class="tac-view" id="tac-view-qsy">
+    <div class="tac-view" id="tac-view-watch">
+      <div class="tac-toolbar" style="flex-wrap:wrap;gap:4px;">
+        <select class="tac-input" id="watch-kind" title="What to watch for">
+          <option value="call">Callsign</option><option value="group">Group</option><option value="keyword">Keyword</option></select>
+        <input class="tac-input" id="watch-value" placeholder="KJ4MZ, @GHOSTNET or EMERGENCY" style="flex:1;min-width:140px;text-transform:uppercase;"
+               onkeydown="if(event.key==='Enter')addWatch()">
+        <label class="tac-meta" title="Beep when this one is heard (off unless you tick it)"><input type="checkbox" id="watch-sound"> sound</label>
+        <button class="tac-btn" onclick="addWatch()">Add</button>
+        <label class="tac-meta" id="watch-notify-lbl" title="A desktop notification for each new hit while this page is in the background (the browser's own, works offline; it asks for permission once)"><input type="checkbox" id="watch-notify" onchange="setWatchNotify(this)"> desktop notifications</label>
+      </div>
+      <div style="flex:1;overflow-y:auto;padding:4px 8px;">
+        <div id="watch-items"></div>
+        <div class="tac-section-hdr"><span>Heard</span>
+          <span><button class="tac-btn" onclick="markWatchSeen()" title="Clear the new count">Mark all seen</button></span></div>
+        <div id="watch-hits"><div class="tac-meta">Nothing yet.</div></div>
+        <div class="tac-meta" style="margin-top:6px;">Callsigns match as sender, recipient or anywhere in the text (with or without /P-style suffixes); keywords match whole words. Only live traffic alerts; your own transmissions don't.</div>
+      </div>
+    </div>
+    <div class="tac-view" id="tac-view-health">
       <div class="tac-toolbar">
-        <span class="tac-meta" id="qsy-rig">Rig: …</span>
-        <button class="tac-btn" style="margin-left:auto;" onclick="readRig()" title="Ask JS8Call for dial, offset and speed (read-only)">Read rig</button>
+        <span class="tac-meta" id="health-sum">Checking…</span>
+        <span style="margin-left:auto;"></span>
+        <button class="tac-btn" onclick="fetchHealth(true)" title="Check again now">↻ Check now</button>
       </div>
-      <div id="qsy-body" style="flex:1;overflow-y:auto;padding:6px 8px;">
-        <div id="qsy-session"></div>
-        <div class="tac-section-hdr"><span>Nets</span><span id="qsy-count"></span></div>
-        <div id="qsy-list"><div class="tac-meta">Loading…</div></div>
-        <details id="qsy-form-wrap" class="tx-sched-form">
-          <summary class="tac-meta" style="cursor:pointer;" id="qsy-form-title">Add a net</summary>
-          <input type="hidden" id="qsy-id">
-          <div class="tx-row"><button class="tac-btn" onclick="document.getElementById('qsy-list-file').click()" title="Pick a net list CSV (for example Flrig-EMCOMM's HF_Digital_Nets.csv); it is read here, nothing is saved until you press Save net">Fill from a net list (CSV)…</button>
-            <input type="file" id="qsy-list-file" accept=".csv,text/csv,text/plain" style="display:none;" onchange="qsyLoadList(this)">
-            <label class="tac-meta"><input type="checkbox" id="qsy-list-js8" checked onchange="qsyLoadList()"> JS8 only</label></div>
-          <div id="qsy-list-rows"></div>
-          <div class="tx-row"><label class="tx-lbl">Name</label><input class="tac-input" id="qsy-name" placeholder="GhostNet 40m" style="flex:1;"></div>
-          <div class="tx-row"><label class="tx-lbl">Group</label><input class="tac-input" id="qsy-group" placeholder="@GHOSTNET (optional)" style="width:120px;text-transform:uppercase;"></div>
-          <div class="tx-row"><label class="tx-lbl">Dial MHz</label><input class="tac-input" id="qsy-dial" placeholder="7.078" style="width:90px;">
-            <button class="tac-btn" onclick="qsyUseRig()" title="Fill in what the rig is on now">Use current</button></div>
-          <div class="tx-row"><label class="tx-lbl">Offset Hz</label><input class="tac-input" id="qsy-offset" type="number" placeholder="leave" style="width:70px;">
-            <label class="tx-lbl">Speed</label><select class="tac-input" id="qsy-speed"><option value="">leave</option><option>SLOW</option><option>NORMAL</option><option>FAST</option><option>TURBO</option><option>ULTRA</option></select></div>
-          <div class="tx-row"><label class="tx-lbl">Days</label><span id="qsy-days"></span></div>
-          <div class="tx-row"><label class="tx-lbl">Or once</label><input class="tac-input" id="qsy-date" type="date" style="width:140px;" onchange="qsyDateChanged()" title="A one-off net on this date only (UTC date); the days above are then ignored">
-            <span class="tac-meta">UTC, blank = weekly</span></div>
-          <div class="tx-row"><label class="tx-lbl">Start UTC</label><input class="tac-input" id="qsy-start" placeholder="HH:MM, blank = by hand" style="width:140px;">
-            <label class="tx-lbl">Length min</label><input class="tac-input" id="qsy-duration" type="number" placeholder="stay" style="width:60px;"></div>
-          <div class="tx-row"><label class="tx-lbl">Heartbeat</label><input class="tac-input" id="qsy-hb" type="number" placeholder="none" style="width:60px;"> <span class="tac-meta">min (asks each time)</span></div>
-          <div class="tx-row"><label class="tac-meta" title="With the switch, also turn off JS8Call's auto reply, HB networking, HB acknowledgements and heartbeat timer; the Return puts back what was on. Both shown in the confirm first."><input type="checkbox" id="qsy-quiet"> Quiet during the net (auto reply and HB networking off, back on at Return)</label></div>
-          <div class="tx-row"><input class="tac-input" id="qsy-notes" placeholder="Notes (optional)" style="flex:1;"></div>
-          <div class="tx-row"><button class="tac-btn" onclick="saveNetPlan()">Save net</button><button class="tac-btn" onclick="resetNetForm()">Clear</button></div>
-          <div class="tac-meta">When a net starts, this page asks before changing frequency, and asks again at its end to go back. Nothing changes while the page is closed.</div>
-        </details>
-      </div>
+      <div id="health-body" style="flex:1;overflow-y:auto;padding:4px 8px;"></div>
+    </div>
+  </div>
+
+  <div class="drag-handle hidden" id="drag-prop" title="Drag to resize"></div>
+  <div class="panel tac-panel hidden" id="panel-prop" data-tacgroup="prop">
+    <div class="tac-tabs">
+      <div class="tac-tab" data-group="prop" data-tactab="prop"    onclick="switchTacTab('prop')" title="Solar numbers, band guide, and what you are hearing on each band">Prop</div>
+      <div class="tac-tab" data-group="prop" data-tactab="coverage" onclick="switchTacTab('coverage')" title="Who hears you and who you hear: per station, grid and hour, both directions">Coverage</div>
+      <span class="tac-tabs-tools"><button class="tac-btn" onclick="fetchTactical(true)" title="Refresh">↻</button><span class="tac-close" onclick="togglePanel('prop')" title="Close Propagation">✕</span></span>
     </div>
     <div class="tac-view" id="tac-view-prop">
       <div class="tac-toolbar">
@@ -684,46 +725,16 @@
         <div class="empty-state">Loading…</div>
       </div>
     </div>
-    <div class="tac-view" id="tac-view-team">
+    <div class="tac-view" id="tac-view-coverage">
       <div class="tac-toolbar">
-        <input class="tac-input" id="team-add-call" placeholder="Callsign" style="width:80px;" onkeydown="if(event.key==='Enter')addTeamMember()">
-        <input class="tac-input" id="team-add-name" placeholder="Name / role (optional)" style="flex:1;min-width:90px;" onkeydown="if(event.key==='Enter')addTeamMember()">
-        <button class="tac-btn" id="team-add-btn" onclick="addTeamMember()">Add</button>
+        <span class="tac-meta">Last</span>
+        <div class="pill" data-covdays="1" onclick="setCovDays(1, this)">24h</div>
+        <div class="pill active" data-covdays="7" onclick="setCovDays(7, this)">7d</div>
+        <div class="pill" data-covdays="30" onclick="setCovDays(30, this)">30d</div>
+        <div class="pill" data-covdays="365" onclick="setCovDays(365, this)">1y</div>
+        <select class="tac-input" id="cov-band" onchange="fetchCoverage()" style="margin-left:6px;"><option value="">all bands</option></select>
       </div>
-      <div id="team-list" style="flex:1;overflow-y:auto;">
-        <div class="empty-state">Loading team…</div>
-      </div>
-    </div>
-    <div class="tac-view" id="tac-view-inbox">
-      <div class="tac-toolbar">
-        <div class="pill active" data-sfkind="all" onclick="setInboxKind('all', this)">All</div>
-        <div class="pill" data-sfkind="mail" onclick="setInboxKind('mail', this)">Mail</div>
-        <div class="pill" data-sfkind="queries" onclick="setInboxKind('queries', this)">Queries</div>
-        <div class="pill" data-sfkind="bulletin" onclick="setInboxKind('bulletin', this)">Bulletins</div>
-        <input class="tac-input" id="tac-inbox-call" placeholder="Call filter" style="width:86px;margin-left:auto;" oninput="renderInboxFilterCall(this.value)">
-      </div>
-      <div id="tac-inbox-mailbox"></div>
-      <div id="tac-inbox-list" style="flex:1;overflow-y:auto;"></div>
-    </div>
-    <div class="tac-view" id="tac-view-reports">
-      <div class="tac-toolbar" id="tac-report-filters">
-        <div class="pill active" data-rtype="ALL" onclick="setReportFilter('ALL', this)">All</div>
-        <div class="pill" data-rtype="CHECK-IN" onclick="setReportFilter('CHECK-IN', this)">Check-In</div>
-        <div class="pill" data-rtype="SITREP" onclick="setReportFilter('SITREP', this)">SITREP</div>
-        <div class="pill" data-rtype="SALUTE" onclick="setReportFilter('SALUTE', this)">SALUTE</div>
-        <div class="pill" data-rtype="POSREP" onclick="setReportFilter('POSREP', this)">POSREP</div>
-        <div class="pill" data-rtype="SPOT" onclick="setReportFilter('SPOT', this)">SPOT</div>
-        <div class="pill" data-rtype="WX" onclick="setReportFilter('WX', this)">WX</div>
-      </div>
-      <div id="tac-reports-list" style="flex:1;overflow-y:auto;"></div>
-    </div>
-    <div class="tac-view" id="tac-view-nets">
-      <div class="tac-toolbar">
-        <input class="tac-input" id="tac-pin-net-input" placeholder="@NETNAME" style="width:105px;">
-        <button class="tac-btn" onclick="pinNewNet()">+ Pin Net</button>
-      </div>
-      <div class="tac-net-strip" id="tac-net-strip"></div>
-      <div id="tac-net-detail" style="flex:1;overflow-y:auto;"></div>
+      <div id="cov-body" style="flex:1;overflow-y:auto;padding:4px 8px;"><div class="tac-meta">Loading…</div></div>
     </div>
   </div>
 
@@ -744,16 +755,16 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.27"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.27"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.27"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.27"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.27"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.27"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.27"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.27"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.27"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.27"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.27"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.28"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.28"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.28"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.28"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.28"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.28"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.28"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.28"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.28"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.28"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.28"></script>
 </body>
 </html>

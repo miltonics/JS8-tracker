@@ -11,7 +11,7 @@ let _settings = {
   fontSize: 13,  // S=13 M=15 L=17 XL=19
   compact: false,
   headerCollapsed: false,
-  panelsVisible: { stations: true, map: true, events: true, tactical: true, graph: false },
+  panelsVisible: { stations: true, map: true, events: true, traffic: true, nets: false, mine: false, prop: false, graph: false },
   connectionFadeMinutes: 1,
   connectionDirectOnly: false,
   mapGrid: 'auto',   // auto = show Maidenhead grid when map tiles are unavailable
@@ -23,9 +23,22 @@ function loadSettings() {
     if (saved) Object.assign(_settings, JSON.parse(saved));
   } catch(e) {}
   // Ensure new settings keys exist even when upgrading from old localStorage
-  if (!_settings.panelsVisible) _settings.panelsVisible = { stations: true, map: true, events: true, tactical: true, graph: false };
-  if (_settings.panelsVisible.graph === undefined) _settings.panelsVisible.graph = false;
-  if (_settings.panelsVisible.tactical === undefined) _settings.panelsVisible.tactical = true;
+  if (!_settings.panelsVisible) _settings.panelsVisible = { stations: true, map: true, events: true, traffic: true, graph: false };
+  const pv = _settings.panelsVisible;
+  if (pv.graph === undefined) pv.graph = false;
+  if ('tactical' in pv) {
+    // v0.9.28 split the Tactical console into four panels: open the one whose tab was last in use
+    let last = 'traffic';
+    try {
+      const tab = localStorage.getItem('js8t_tac_tab');
+      last = { netlog: 'nets', nets: 'nets', qsy: 'nets', team: 'nets', send: 'mine', mail: 'mine', watch: 'mine',
+               health: 'mine', prop: 'prop', coverage: 'prop' }[tab] || 'traffic';
+    } catch (e) {}
+    ['traffic', 'nets', 'mine', 'prop'].forEach(g => { pv[g] = !!pv.tactical && g === last; });
+    delete pv.tactical;
+    try { localStorage.removeItem('js8t_tac_tab'); } catch (e) {}
+  }
+  ['traffic', 'nets', 'mine', 'prop'].forEach(g => { if (pv[g] === undefined) pv[g] = g === 'traffic'; });
   applySettings();
 }
 
@@ -229,65 +242,45 @@ function _applyPanelVisible(panel, visible, noSave) {
   el.classList.toggle('hidden', !visible);
   if (btn) btn.classList.toggle('active', visible);
 
-  // Show/hide drag handles based on which panels are visible
-  const s = _settings.panelsVisible.stations;
-  const m = _settings.panelsVisible.map;
-  const e = _settings.panelsVisible.events;
-  const t = _settings.panelsVisible.tactical;
-  const g = _settings.panelsVisible.graph;
+  // Layout. Stations, events and the four Tactical panels (traffic, nets, my station,
+  // propagation) are side panels of their own width; the map and graph take what is left.
+  // With no map or graph open, the side panels share the width instead.
+  const pv = _settings.panelsVisible;
+  const s = pv.stations, m = pv.map, e = pv.events, g = pv.graph;
+  const tacs = ['traffic', 'nets', 'mine', 'prop'];
+  const t = tacs.some(k => pv[k]);
   const dl = document.getElementById('drag-left');
   const dr = document.getElementById('drag-right');
-  const dt = document.getElementById('drag-tactical');
   if (dl) dl.classList.toggle('hidden', !s || (!m && !e && !t && !g));
   if (dr) dr.classList.toggle('hidden', !e || (!m && !s && !t && !g));
-  // Start/stop graph simulation
   if (panel === 'graph') {
     if (visible) { setTimeout(initGraph, 100); }
     else { stopGraph(); }
   }
 
-  // Flex layout — single visible panel fills full width
   const stEl = document.getElementById('panel-stations');
   const evEl = document.getElementById('panel-events');
-  const taEl = document.getElementById('panel-tactical');
   const grEl = document.getElementById('panel-graph');
-  const visCount = [s, m, e, t, g].filter(Boolean).length;
+  const visCount = [s, m, e, g].filter(Boolean).length + tacs.filter(k => pv[k]).length;
+  const fill = !m && !g;                       // nothing elastic open: side panels share the width
 
-  if (visCount === 1) {
-    // Only one panel open — give it all the space
-    if (s && stEl) { stEl.style.flex = '1'; stEl.style.width = 'auto'; }
-    if (e && evEl) { evEl.style.flex = '1'; evEl.style.width = 'auto'; }
-    if (t && taEl) { taEl.style.flex = '1'; taEl.style.width = 'auto'; }
-    if (g && grEl) { grEl.style.flex = '1'; grEl.style.width = 'auto'; }
-  } else {
-    // Multiple panels — side panels fixed width, map/graph flex
-    if (stEl) stEl.style.flex = '';
-    if (evEl) { evEl.style.flex = ''; evEl.style.width = evEl._savedWidth || '300px'; }
-    if (taEl) {
-      if (!m && !g) {
-        taEl.style.flex = '1'; taEl.style.width = 'auto';
-      } else {
-        taEl.style.flex = ''; taEl.style.width = taEl._savedWidth || '350px';
-      }
-    }
-    if (grEl) {
-      if (!m) {
-        // No map — graph shares space equally
-        grEl.style.flex = '1'; grEl.style.width = 'auto';
-      } else {
-        // Map present — graph is fixed resizable width
-        grEl.style.flex = ''; grEl.style.width = grEl._savedWidth || '300px';
-      }
-    }
-    // If map hidden, stations/events share equally when no tactical/graph
-    if (!m && s && e && !t && !g) {
-      if (stEl) stEl.style.flex = '1';
-      if (evEl) { evEl.style.flex = '1'; evEl.style.width = 'auto'; }
-    }
+  if (stEl) { stEl.style.flex = (fill && !t) || visCount === 1 ? '1' : ''; if (stEl.style.flex) stEl.style.width = 'auto'; else stEl.style.width = stEl._savedWidth || ''; }
+  if (evEl) {
+    if ((fill && !t) || visCount === 1) { evEl.style.flex = '1'; evEl.style.width = 'auto'; }
+    else { evEl.style.flex = ''; evEl.style.width = evEl._savedWidth || '300px'; }
   }
-
-  // Show/hide drag-tactical and drag-graph handles
-  if (dt) dt.classList.toggle('hidden', !t || visCount <= 1);
+  tacs.forEach(k => {
+    const el = document.getElementById('panel-' + k);
+    if (!el) return;
+    if (fill || visCount === 1) { el.style.flex = '1 1 0'; el.style.width = 'auto'; }
+    else { el.style.flex = ''; el.style.width = el._savedWidth || '350px'; }
+    const dh = document.getElementById('drag-' + k);
+    if (dh) dh.classList.toggle('hidden', !pv[k] || visCount <= 1 || fill);
+  });
+  if (grEl) {
+    if (!m || visCount === 1) { grEl.style.flex = '1'; grEl.style.width = 'auto'; }
+    else { grEl.style.flex = ''; grEl.style.width = grEl._savedWidth || '300px'; }
+  }
   const dg = document.getElementById('drag-graph');
   if (dg) dg.classList.toggle('hidden', !g || visCount <= 1);
 
@@ -299,6 +292,8 @@ function togglePanel(panel) {
   _settings.panelsVisible[panel] = !_settings.panelsVisible[panel];
   _applyPanelVisible(panel, _settings.panelsVisible[panel]);
   saveSettings();
+  if (_settings.panelsVisible[panel] && ['traffic', 'nets', 'mine', 'prop'].includes(panel)
+      && typeof fetchTactical === 'function') fetchTactical(true);     // load what it shows now
 }
 
 let _compactMode = false;
@@ -587,7 +582,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.27";
+const UI_VERSION = "0.9.28";
 let _replayNow = null;
 
 function _nowMs() {

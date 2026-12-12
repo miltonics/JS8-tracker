@@ -317,7 +317,7 @@ function renderVoaTable() {
 }
 
 // The Prop tab may have drawn before this file loaded
-if (typeof _tacTab !== 'undefined' && _tacTab === 'prop') maybeFetchVoaTable();
+if (typeof !tacShowing('undefined') && tacShowing('prop')) maybeFetchVoaTable();
 
 // ── SETTINGS ROW ───────────────────────────────────────────
 async function fetchVoaSettings() {

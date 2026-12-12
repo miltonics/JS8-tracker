@@ -163,12 +163,12 @@ html, body {
 #panel-stations { width: 280px; min-width: 120px; flex-shrink: 0; }
 #panel-map      { flex: 1; min-width: 200px; }
 #panel-events   { width: 300px; min-width: 120px; flex-shrink: 0; }
-#panel-stations.hidden, #panel-map.hidden, #panel-events.hidden, #panel-graph.hidden, #panel-tactical.hidden { display: none !important; }
+#panel-stations.hidden, #panel-map.hidden, #panel-events.hidden, #panel-graph.hidden, .tac-panel.hidden { display: none !important; }
 .drag-handle.hidden { display: none !important; }
 #panel-stations { display: flex; }
 #panel-map      { display: flex; }
 #panel-events   { display: flex; }
-#panel-stations.hidden, #panel-map.hidden, #panel-events.hidden, #panel-graph.hidden, #panel-tactical.hidden { display: none; }
+#panel-stations.hidden, #panel-map.hidden, #panel-events.hidden, #panel-graph.hidden, .tac-panel.hidden { display: none; }
 
 /* ── PANELS ───────────────────────────────────────────── */
 .panel {
@@ -1312,7 +1312,7 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 }
 
 /* ── TACTICAL PANEL ─────────────────────────────────────── */
-#panel-tactical {
+.tac-panel {
   width: 350px;
   min-width: 220px;
   flex-shrink: 0;
@@ -1354,11 +1354,11 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
 .tac-tab {
   flex: 1 0 auto;
   text-align: center;
-  padding: 5px 6px;
+  padding: 5px 4px;
   font-family: var(--sans);
   font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-mute);
   cursor: pointer;
@@ -1366,15 +1366,10 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
   transition: all 0.12s;
 }
 .tac-tab:hover { color: var(--text); }
-.tac-tab:not(.in-group) { display: none; }
-.tac-groups { display: flex; background: var(--bg2); border-bottom: 1px solid var(--border); flex-shrink: 0; gap: 2px; padding: 3px 3px 0; }
-.tac-group {
-  flex: 1 1 0; text-align: center; padding: 5px 4px; cursor: pointer; user-select: none; white-space: nowrap;
-  font-family: var(--sans); font-size: var(--fs-sm); font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase;
-  color: var(--text-mute); border: 1px solid var(--border); border-bottom: none; border-radius: 3px 3px 0 0; background: var(--bg3);
-}
-.tac-group:hover { color: var(--text); }
-.tac-group.active { color: var(--cyan); border-color: var(--cyan); box-shadow: inset 0 2px 0 var(--cyan); }
+.tac-tabs-tools { display: flex; align-items: center; gap: 2px; padding: 1px 2px; margin-left: auto; }
+.tac-tabs-tools .tac-btn { padding: 1px 5px; }
+.tac-close { cursor: pointer; color: var(--text-mute); padding: 0 3px; font-size: var(--fs-sm); }
+.tac-close:hover { color: var(--red); }
 .tac-tab.active { color: var(--cyan); border-bottom-color: var(--cyan); background: var(--bg2); }
 .tac-view { display: none; flex: 1; overflow-y: auto; overflow-x: hidden; flex-direction: column; }
 .tac-view.active { display: flex; }

@@ -30,7 +30,7 @@ async function fetchMail() {
   const badge = document.getElementById('mail-badge');
   const attention = d.counts.for_me_unread + d.counts.offers;
   if (badge) { badge.textContent = attention; badge.classList.toggle('hidden', !attention); }
-  if (_tacTab === 'mail') renderMail();
+  if (tacShowing('mail')) renderMail();
 }
 
 function _mailCall(c) {
@@ -168,7 +168,7 @@ async function fetchNets() {
   let d;
   try { const r = await fetch(`${API}/api/nets/plans`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
   _netsData = d;
-  if (_tacTab === 'qsy') renderNets();
+  if (tacShowing('qsy')) renderNets();
   // Ask about the first due item (one dialog at a time)
   if (_txPending || document.getElementById('tx-modal').classList.contains('visible')) return;
   const next = d.due.find(x => !(_netSnoozed[_dueKey(x)] > Date.now()));

@@ -14,7 +14,7 @@ async function pollAll() {
 loadSettings();
 initDragHandles();
 fetchAllBands();
-switchTacTab(_tacTab);      // restore the last Tactical tab (also loads it)
+initTacPanels();             // each Tactical panel shows its last tab; ?tab= opens one
 syncCloudControls();
 drawCloud();
 pollAll();

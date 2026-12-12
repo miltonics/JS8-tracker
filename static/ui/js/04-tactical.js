@@ -1,12 +1,88 @@
 // 04-tactical.js: Tactical console tabs and panel buttons, held traffic, transmit composer, SNR row.
 // Classic script: shares globals with the other files, loaded in number order.
 
-// ── TACTICAL CONSOLE (DIGEST, INBOX, REPORTS, NETS) ───────
-// Last Tactical tab survives a reload; ?tab=coverage in the URL picks one
-let _tacTab = (() => {
-  const want = new URLSearchParams(location.search).get('tab') || localStorage.getItem('js8t_tac_tab') || 'digest';
-  return want;
-})();
+// ── TACTICAL PANELS (TRAFFIC, NETS, MY STATION, PROPAGATION) ───────
+// Four panels, each opened from its own button in the Panels row; any of them can be
+// open at once. Each remembers its tab across reloads; ?tab=coverage opens that one.
+const TAC_GROUPS = ['traffic', 'nets', 'mine', 'prop'];
+let _tacGroupLast = {};
+try { _tacGroupLast = JSON.parse(localStorage.getItem('js8t_tac_group_last') || '{}') || {}; } catch (e) {}
+// Before v0.9.28 there was one console with one remembered tab: keep that tab in its panel
+try {
+  const oldTab = localStorage.getItem('js8t_tac_tab');
+  if (oldTab) {
+    const el = document.querySelector(`.tac-tab[data-tactab="${oldTab}"]`);
+    if (el && !_tacGroupLast[el.dataset.group]) _tacGroupLast[el.dataset.group] = oldTab;
+    localStorage.setItem('js8t_tac_group_last', JSON.stringify(_tacGroupLast));
+  }
+} catch (e) {}
+let _tacTab = new URLSearchParams(location.search).get('tab') || '';     // only for the start-up ?tab=
+
+function _tacGroupOf(tab) {
+  const el = document.querySelector(`.tac-tab[data-tactab="${tab}"]`);
+  return el ? el.dataset.group : null;
+}
+
+// Is this tab on screen: the tab chosen in its panel, and that panel open?
+function tacShowing(tab) {
+  const g = _tacGroupOf(tab);
+  return !!(g && _settings.panelsVisible[g] && _tacGroupLast[g] === tab);
+}
+
+function _tacShowTab(group, tab) {
+  _tacGroupLast[group] = tab;
+  const panel = document.getElementById('panel-' + group);
+  if (!panel) return;
+  panel.querySelectorAll('.tac-tab').forEach(el => el.classList.toggle('active', el.dataset.tactab === tab));
+  panel.querySelectorAll('.tac-view').forEach(el => el.classList.toggle('active', el.id === 'tac-view-' + tab));
+}
+
+function switchTacTab(tab) {
+  let group = _tacGroupOf(tab);
+  if (!group) { tab = 'digest'; group = 'traffic'; }
+  _tacShowTab(group, tab);
+  try { localStorage.setItem('js8t_tac_group_last', JSON.stringify(_tacGroupLast)); } catch (e) {}
+  if (!_settings.panelsVisible[group]) {                  // asked for from elsewhere: open its panel
+    _settings.panelsVisible[group] = true;
+    _applyPanelVisible(group, true);
+  }
+  fetchTactical(true);
+}
+
+// Each panel shows its remembered tab (or its first) without opening it
+function initTacPanels() {
+  TAC_GROUPS.forEach(g => {
+    const want = _tacGroupLast[g] && document.querySelector(`#panel-${g} .tac-tab[data-tactab="${_tacGroupLast[g]}"]`);
+    const first = document.querySelector(`#panel-${g} .tac-tab`);
+    if (want || first) _tacShowTab(g, (want || first).dataset.tactab);
+  });
+  if (_tacTab && _tacGroupOf(_tacTab)) switchTacTab(_tacTab);
+}
+
+// A panel button shows the sum of its tabs' badges (red if any of them is red).
+// Traffic's button keeps the digest count instead.
+function updateTacGroupBadges() {
+  document.querySelectorAll('[data-groupbadge]').forEach(b => {
+    const g = b.dataset.groupbadge;
+    let n = 0, emerg = false;
+    document.querySelectorAll(`.tac-tab[data-group="${g}"] .tac-badge:not(.hidden)`).forEach(x => {
+      const v = parseInt(x.textContent, 10);
+      n += isNaN(v) ? 1 : v;
+      if (x.classList.contains('emerg')) emerg = true;
+    });
+    b.textContent = n;
+    b.classList.toggle('hidden', !n);
+    b.classList.toggle('emerg', emerg);
+  });
+}
+document.querySelectorAll('.tac-panel .tac-tabs').forEach(el => new MutationObserver(updateTacGroupBadges).observe(el,
+  { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] }));
+
+function openNetInTactical(name) {
+  _tacSelectedNet = name;
+  switchTacTab('nets');
+}
+
 let _tacInboxKind = 'all';
 let _tacInboxCall = '';
 let _tacReportType = 'ALL';
@@ -25,62 +101,6 @@ function _tacQueryParams(extra = {}) {
     if (v !== null && v !== undefined && v !== '') params.set(k, String(v));
   });
   return params.toString();
-}
-
-function switchTacTab(tab) {
-  if (!document.getElementById('tac-view-' + tab)) tab = 'digest';
-  _tacTab = tab;
-  try { localStorage.setItem('js8t_tac_tab', tab); } catch (e) {}
-  const tabEl = document.querySelector(`.tac-tab[data-tactab="${tab}"]`);
-  const group = tabEl ? tabEl.dataset.group : 'traffic';
-  _tacGroupLast[group] = tab;
-  try { localStorage.setItem('js8t_tac_group_last', JSON.stringify(_tacGroupLast)); } catch (e) {}
-  document.querySelectorAll('.tac-group').forEach(el => el.classList.toggle('active', el.dataset.tacgroup === group));
-  document.querySelectorAll('.tac-tab').forEach(el => {
-    el.classList.toggle('active', el.dataset.tactab === tab);
-    el.classList.toggle('in-group', el.dataset.group === group);
-  });
-  document.querySelectorAll('.tac-view').forEach(el => {
-    el.classList.toggle('active', el.id === 'tac-view-' + tab);
-  });
-  fetchTactical(true);
-}
-
-// Panel buttons: four groups over the tabs; each remembers the tab last used in it
-let _tacGroupLast = {};
-try { _tacGroupLast = JSON.parse(localStorage.getItem('js8t_tac_group_last') || '{}') || {}; } catch (e) {}
-
-function switchTacGroup(group) {
-  const first = document.querySelector(`.tac-tab[data-group="${group}"]`);
-  const last = _tacGroupLast[group] && document.querySelector(`.tac-tab[data-tactab="${_tacGroupLast[group]}"][data-group="${group}"]`);
-  switchTacTab((last || first).dataset.tactab);
-}
-
-// A group button shows the sum of its tabs' badges (red if any of them is red)
-function updateTacGroupBadges() {
-  document.querySelectorAll('[data-groupbadge]').forEach(b => {
-    const g = b.dataset.groupbadge;
-    let n = 0, emerg = false;
-    document.querySelectorAll(`.tac-tab[data-group="${g}"] .tac-badge:not(.hidden)`).forEach(x => {
-      const v = parseInt(x.textContent, 10);
-      n += isNaN(v) ? 1 : v;
-      if (x.classList.contains('emerg')) emerg = true;
-    });
-    b.textContent = n;
-    b.classList.toggle('hidden', !n);
-    b.classList.toggle('emerg', emerg);
-  });
-}
-new MutationObserver(updateTacGroupBadges).observe(document.querySelector('.tac-tabs'),
-  { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
-
-function openNetInTactical(name) {
-  _tacSelectedNet = name;
-  if (!_settings.panelsVisible.tactical) {
-    _settings.panelsVisible.tactical = true;
-    _applyPanelVisible('tactical', true);
-  }
-  switchTacTab('nets');
 }
 
 function setInboxKind(kind, el) {
@@ -105,20 +125,20 @@ function setReportFilter(rtype, el) {
 async function fetchTactical(forceAll = false) {
   try {
     await fetchTacDigest();
-    if (forceAll || _tacTab === 'inbox')   await fetchTacInbox();
-    if (forceAll || _tacTab === 'reports') await fetchTacReports();
-    if (forceAll || _tacTab === 'nets')    await fetchTacNets();
+    if (forceAll || tacShowing('inbox'))   await fetchTacInbox();
+    if (forceAll || tacShowing('reports')) await fetchTacReports();
+    if (forceAll || tacShowing('nets'))    await fetchTacNets();
     await fetchTacTeam();
-    if (forceAll || _tacTab === 'held')    await fetchTacHeld();
-    if (forceAll || _tacTab === 'prop')    await fetchProp();
-    if (forceAll || _tacTab === 'send')    await loadTxTab();
-    if (forceAll || _tacTab === 'qsy')     await fetchNets();
+    if (forceAll || tacShowing('held'))    await fetchTacHeld();
+    if (forceAll || tacShowing('prop'))    await fetchProp();
+    if (forceAll || tacShowing('send'))    await loadTxTab();
+    if (forceAll || tacShowing('qsy'))     await fetchNets();
     await fetchMail();
-    if (forceAll || _tacTab === 'send') { await fetchSnrRecent(); await fetchReplies(); }
-    if (forceAll || _tacTab === 'coverage') await fetchCoverage();
-    if (forceAll || _tacTab === 'forms') await fetchForms();
-    if (forceAll || _tacTab === 'statrep') await fetchStatReps();
-    if (_tacTab === 'health') await fetchHealth(true);
+    if (forceAll || tacShowing('send')) { await fetchSnrRecent(); await fetchReplies(); }
+    if (forceAll || tacShowing('coverage')) await fetchCoverage();
+    if (forceAll || tacShowing('forms')) await fetchForms();
+    if (forceAll || tacShowing('statrep')) await fetchStatReps();
+    if (tacShowing('health')) await fetchHealth(true);
     await fetchNetLog();
     await fetchWatch();
   } catch (e) {}
