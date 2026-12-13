@@ -58,170 +58,50 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
 
 ## Requirements
 
-- Python 3.11 or newer
+- Linux (made and tested on Linux Mint; Ubuntu and Debian work the same way). Windows and macOS: see "Manual install" below
+- Python 3.11 or newer (Linux Mint 22 has 3.12)
 - JS8Call running and configured to send UDP decodes
-- A modern browser (Chrome, Firefox, Edge, Safari)
-- A HamQTH account — free, optional, recommended for non-US callsign grid lookups
+- A modern browser (Firefox, Chrome, Edge)
+- A HamQTH account: free, optional, recommended for non-US callsign grid lookups
 
 ---
 
-## Step 1 — Check your Python version
+## Install on Linux Mint (quick)
 
-Open a terminal and run:
+Open a terminal and run these three lines. The first one may ask for your password once, to install git and Python's venv module.
 
 ```bash
-python3 --version
+sudo apt install -y git python3-venv
+git clone https://github.com/miltonics/JS8-tracker.git ~/radio/js8-tracker
+~/radio/js8-tracker/install.sh
 ```
 
-You need `3.11` or higher.
+`install.sh` checks Python, creates the virtual environment in `venv/`, installs the Python packages, and asks for your callsign and grid (press Enter to skip and set them later in the web page under ⚙ Settings). It finishes by printing what is left to do.
 
-**Linux (Debian/Ubuntu):**
-```bash
-sudo apt update && sudo apt install python3 python3-pip python3-venv
-```
+`~/radio/js8-tracker` is only a suggestion. Any folder works; the installer uses whatever folder it is in.
 
-**macOS:**
-```bash
-brew install python3
-```
+Options, all optional and combinable:
 
-**Windows:**
-Download from https://www.python.org/downloads/ and check **"Add Python to PATH"** during install.
-Use `python` instead of `python3` in all commands below.
+| Command | What it adds |
+|---|---|
+| `./install.sh --fcc` | Offline US callsign database (about 35 MB download, 1 to 2 minutes) |
+| `./install.sh --canada` | Offline Canadian callsign database |
+| `./install.sh --service` | Start JS8-tracker automatically at login (systemd user service, paths filled in for you) |
+| `./install.sh --call KE8SWO --grid EN82` | Set your station without being asked |
+| `./install.sh --dev` | Test tools, so you can run `venv/bin/python -m pytest -q` |
+
+**Updating later:** in the folder, run `git pull` and then `./install.sh` again. Running the installer again is safe: it keeps your database, your settings and `station_config.json`, and only brings the Python packages up to date.
+
+**Already run it from `start_radio.sh`?** Then skip `--service`, so the tracker is not started twice (the second copy would find port 5000 taken).
+
+Then do these two by hand:
+
+1. Configure JS8Call (next section).
+2. Optional: add your HamQTH login (see "HamQTH credentials" below).
 
 ---
 
-## Step 2 — Get the code
-
-**Option A — git:**
-```bash
-git clone https://github.com/miltonics/JS8-tracker.git
-cd JS8-tracker
-```
-
-**Option B — download ZIP:**
-Click the green **Code** button on GitHub, choose **Download ZIP**, extract it, open a terminal in that folder.
-
----
-
-## Step 3 — Create a virtual environment
-
-A virtual environment keeps JS8-tracker's dependencies separate from your system Python. You only do this once.
-
-**Linux / macOS:**
-```bash
-python3 -m venv venv
-```
-
-**Windows:**
-```
-python -m venv venv
-```
-
----
-
-## Step 4 — Activate the virtual environment
-
-**Every time** you open a new terminal to run JS8-tracker:
-
-**Linux / macOS:**
-```bash
-source venv/bin/activate
-```
-
-**Windows:**
-```
-venv\Scripts\activate
-```
-
-Your prompt will show `(venv)` when activated. To deactivate: `deactivate`
-
----
-
-## Step 5 — Install dependencies
-
-With the venv activated:
-
-```bash
-pip install -r requirements.txt
-```
-
----
-
-## Step 6 — Configure your callsign
-
-Either set it in the web page (⚙ Settings → Station), or open `core.py` in any text editor. Near the top:
-
-```python
-MYCALL = "KE8SWO"
-```
-
-Change it to your callsign. That is the only required change.
-
----
-
-## Step 7 — HamQTH credentials (optional but recommended)
-
-Grid lookups use HamQTH first, then callook.info (US, no account), then the offline FCC database. For non-US callsigns, HamQTH is the primary source.
-
-Register free at https://www.hamqth.com
-
-**Linux / macOS:**
-```bash
-mkdir -p ~/.config/js8_gt_bridge
-nano ~/.config/js8_gt_bridge/hamqth.json
-```
-
-**Windows:** Create `C:\Users\YOUR_USERNAME\.config\js8_gt_bridge\hamqth.json`
-
-Contents:
-```json
-{
-  "user": "YOUR_HAMQTH_USERNAME",
-  "password": "YOUR_HAMQTH_PASSWORD"
-}
-```
-
-Or use environment variables: `HAMQTH_USER` and `HAMQTH_PASS`
-
----
-
-## Step 8 — Offline FCC database (optional, US callsigns)
-
-For offline grid lookups without internet (covers all licensed US amateurs):
-
-```bash
-python3 setup_fcc_db.py
-```
-
-This downloads ~35 MB from the FCC, imports it, and creates `fcc_offline.db`. Takes about 60-90 seconds. The FCC updates this data weekly — re-run with `--update` to refresh.
-
-```bash
-python3 setup_fcc_db.py --check    # show stats
-python3 setup_fcc_db.py --update   # re-download fresh data
-```
-
----
-
-
-## Step 9 — Offline Canadian database (optional, Canadian callsigns)
-
-```bash
-python3 setup_canada_db.py
-```
-
-Downloads the ISED amateur callsign list and GeoNames postal-code centroids, then builds `ca_offline.db`. Each callsign gets a 4-character grid from the first three characters of its postal code (roughly neighbourhood to regional precision). Only callsign, postal prefix and grid are stored; names and street addresses are discarded.
-
-If the downloads fail, fetch the two files by hand and point the script at them:
-
-```bash
-python3 setup_canada_db.py --ised-file amateur_delim.zip --geonames-file CA.zip
-python3 setup_canada_db.py --check
-```
-
-Postal code centroids are from GeoNames (geonames.org), licensed CC BY 4.0.
-
-## Step 9 — Configure JS8Call
+## Configure JS8Call
 
 In JS8Call: **File → Settings → Reporting**
 
@@ -236,46 +116,96 @@ In JS8Call: **File → Settings → (API section)**
 
 ---
 
-## Step 10 — Run
+## Run
 
-**Linux / macOS:**
 ```bash
-cd JS8-tracker
-source venv/bin/activate
-python3 js8_tracker_backend.py
+cd ~/radio/js8-tracker
+venv/bin/python js8_tracker_backend.py
 ```
 
-**Windows:**
+There is no need to activate the venv when you run it this way. Expected startup output:
 ```
-cd JS8-tracker
-venv\Scripts\activate
-python js8_tracker_backend.py
-```
-
-Expected startup output:
-```
-[js8-tracker] self-check passed
-[js8-tracker] HamQTH credentials loaded for user: YOUR_CALL
+[js8-tracker] local callsign: YOUR_CALL
 [js8-tracker] FCC offline database: fcc_offline.db
-[js8-tracker] own grid: XX99 (from HamQTH)
 [js8-tracker] JS8Call API listening on 127.0.0.1:2239
 [js8-tracker] UDP listening on 127.0.0.1:2237
+INFO:     Uvicorn running on socket ('127.0.0.1', 5000)
 ```
 
-Open browser to: **http://127.0.0.1:5000**
+Open your browser to: **http://127.0.0.1:5000**
 
 To stop: `Ctrl+C`
 
----
-
-## Daily use
+### Daily use
 
 1. Start JS8Call
-2. Open a terminal → `cd JS8-tracker` → `source venv/bin/activate`
-3. `python3 js8_tracker_backend.py`
-4. Open browser to http://127.0.0.1:5000
+2. Start the tracker (the command above, your `start_radio.sh`, or automatically with `--service`)
+3. Open http://127.0.0.1:5000
 
 The database keeps history between sessions and prunes automatically.
+
+---
+
+## HamQTH credentials (optional but recommended)
+
+Grid lookups use HamQTH first, then callook.info (US, no account), then the offline FCC and Canadian databases. For non-US callsigns, HamQTH is the primary source.
+
+Register free at https://www.hamqth.com, then:
+
+```bash
+mkdir -p ~/.config/js8_gt_bridge
+nano ~/.config/js8_gt_bridge/hamqth.json
+```
+
+(Windows: `C:\Users\YOUR_USERNAME\.config\js8_gt_bridge\hamqth.json`)
+
+Contents:
+```json
+{
+  "user": "YOUR_HAMQTH_USERNAME",
+  "password": "YOUR_HAMQTH_PASSWORD"
+}
+```
+
+Or use environment variables: `HAMQTH_USER` and `HAMQTH_PASS`
+
+---
+
+## Offline callsign databases (optional)
+
+`./install.sh --fcc` and `./install.sh --canada` do this for you. To run them by hand or refresh them:
+
+```bash
+venv/bin/python setup_fcc_db.py            # US: downloads ~35 MB from the FCC, builds fcc_offline.db
+venv/bin/python setup_fcc_db.py --check    # show stats
+venv/bin/python setup_fcc_db.py --update   # re-download fresh data (the FCC updates weekly)
+
+venv/bin/python setup_canada_db.py         # Canada: builds ca_offline.db
+venv/bin/python setup_canada_db.py --check
+```
+
+The Canadian database is built from the ISED amateur callsign list and GeoNames postal-code centroids. Each callsign gets a 4-character grid from the first three characters of its postal code (roughly neighbourhood to regional precision). Only callsign, postal prefix and grid are stored; names and street addresses are discarded. If the downloads fail, fetch the two files by hand and point the script at them:
+
+```bash
+venv/bin/python setup_canada_db.py --ised-file amateur_delim.zip --geonames-file CA.zip
+```
+
+Postal code centroids are from GeoNames (geonames.org), licensed CC BY 4.0.
+
+---
+
+## Manual install (Windows, macOS, or without install.sh)
+
+1. Install Python 3.11+ (Windows: https://www.python.org/downloads/, tick **"Add Python to PATH"**, and use `python` instead of `python3` below. macOS: `brew install python3`).
+2. Get the code: `git clone https://github.com/miltonics/JS8-tracker.git`, or on GitHub click **Code → Download ZIP** and extract it. Open a terminal in that folder.
+3. Create the virtual environment, once: `python3 -m venv venv`
+4. Install the packages:
+   - Linux / macOS: `venv/bin/pip install -r requirements.txt`
+   - Windows: `venv\Scripts\pip install -r requirements.txt`
+5. Set your callsign in the web page (⚙ Settings → Station) once it is running.
+6. Run it:
+   - Linux / macOS: `venv/bin/python js8_tracker_backend.py`
+   - Windows: `venv\Scripts\python js8_tracker_backend.py`
 
 ---
 
@@ -328,13 +258,16 @@ Click a group pill (e.g. `@HB`, `@MAGNET`) to highlight all members on the map a
 ## Troubleshooting
 
 **"No module named fastapi"**
-The venv is not activated. Run `source venv/bin/activate` then `pip install -r requirements.txt`.
+The packages are not installed, or the tracker was started with the system Python instead of `venv/bin/python`. Run `./install.sh` again, then start it with `venv/bin/python js8_tracker_backend.py`.
+
+**install.sh says python3-venv is missing, or "ensurepip is not available"**
+Run `sudo apt install python3-venv`, then `./install.sh` again. (The installer tries this itself when `apt` is available.)
 
 **Port 5000 already in use**
 ```bash
 fuser -k 5000/tcp
 ```
-Or change `HTTP_PORT` in the backend file.
+Usually another copy of the tracker is still running (for example from `start_radio.sh` or the systemd service). Or change `HTTP_PORT` in `core.py`.
 
 **Port 2237 already in use**
 GridTracker or another listener is running. Find it:
@@ -344,12 +277,12 @@ GridTracker or another listener is running. Find it:
 
 **UI shows nothing / waiting for stations**
 - Check terminal for `[js8-tracker] decode text=...` lines
-- If none appear, JS8Call UDP is not configured (Step 9)
+- If none appear, JS8Call UDP is not configured (see "Configure JS8Call")
 - If decodes appear but not in browser, press F12 → Console for errors
 
 **Stations show "grid pending" for a long time**
 - Check `/api/status` for `hamqth_configured` and `lookup_errors`
-- US callsigns: run `python3 setup_fcc_db.py` for offline fallback
+- US callsigns: run `./install.sh --fcc` for offline fallback
 - Non-US without HamQTH: stays pending until station transmits a grid
 
 ---
@@ -358,8 +291,8 @@ GridTracker or another listener is running. Find it:
 
 ```
 JS8-tracker/
-├── js8_tracker_backend.py   # Start here: python3 js8_tracker_backend.py
-├── core.py                  # Shared state and services — edit MYCALL here
+├── js8_tracker_backend.py   # Start here: venv/bin/python js8_tracker_backend.py
+├── core.py                  # Shared state and services (default MYCALL; Settings overrides it)
 ├── ingest.py                # JS8Call API (2239) and decode stream (2237) listeners
 ├── workers.py               # Background threads (lookups, pruning, coverage, CoT, solar)
 ├── routes/                  # HTTP API, one module per area
@@ -376,7 +309,9 @@ JS8-tracker/
 ├── tests/                   # pytest suite: venv/bin/python -m pytest -q
 ├── setup_fcc_db.py          # One-time FCC offline database setup
 ├── setup_canada_db.py       # Optional Canadian offline database setup
+├── install.sh               # Installer for Linux Mint / Ubuntu / Debian (safe to re-run)
 ├── requirements.txt         # Python dependencies
+├── requirements-dev.txt     # Test tools (pytest, httpx), installed by ./install.sh --dev
 ├── setup/
 │   └── js8tracker.service   # systemd user service template
 ├── README.md                # This file
@@ -388,15 +323,9 @@ JS8-tracker/
 
 ## Automatic startup (Linux — systemd)
 
-To start JS8-tracker automatically at login:
+To start JS8-tracker automatically at login, run `./install.sh --service`. It copies `setup/js8tracker.service` to `~/.config/systemd/user/` with this folder's paths filled in, then enables and starts it. Skip this if your `start_radio.sh` already starts the tracker.
 
-```bash
-# Edit paths in setup/js8tracker.service to match your system
-mkdir -p ~/.config/systemd/user
-cp setup/js8tracker.service ~/.config/systemd/user/
-systemctl --user enable js8tracker
-systemctl --user start js8tracker
-```
+To turn it off again: `systemctl --user disable --now js8tracker`
 
 Check status: `systemctl --user status js8tracker`
 View logs: `journalctl --user -u js8tracker -f`
@@ -409,7 +338,7 @@ Tunable constants are near the top of `core.py` (pruning windows are in `db.py`)
 
 | Setting | Default | Description |
 |---|---|---|
-| `MYCALL` | `KE8SWO` | Your callsign — **change this** |
+| `MYCALL` | `KE8SWO` | Default callsign. Set yours with `./install.sh` or in ⚙ Settings instead (saved in `station_config.json`, which wins) |
 | `HTTP_PORT` | `5000` | Web UI port |
 | `UDP_PORT` | `2237` | JS8Call WSJT-X UDP port |
 | `JS8CALL_API_PORT` | `2239` | JS8Call JSON API port |
