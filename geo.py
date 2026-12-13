@@ -170,7 +170,20 @@ def mgrs_to_latlon(text: str) -> Optional[tuple[float, float]]:
     min_n -= 100_000
     while northing < min_n:
         northing += 2_000_000
-    return utm_to_latlon(zone, easting, northing, south)
+    lat, lon = utm_to_latlon(zone, easting, northing, south)
+
+    # Letters that name no square of this zone and band (e.g. "3XSU") still
+    # project, but to somewhere off the Earth. Allow half a cell of slack for
+    # a coarse cell's centre, and 6.5 degrees from the centre line (Norway's and
+    # Svalbard's wide zones reach 6).
+    slack = cell / 2 / 111_000
+    band_north = 84 if band == "X" else band_south + 8
+    if not band_south - slack <= lat <= band_north + slack:
+        return None
+    if abs(lon - _central_meridian(zone)) > 6.5:
+        return None
+    lon = (lon + 180) % 360 - 180               # zone 1's polar squares cross the date line
+    return lat, lon
 
 
 # ---- Plain lat/lon ----------------------------------------------------------

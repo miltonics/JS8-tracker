@@ -1,6 +1,7 @@
 """Located reports: location parsing (grid / MGRS / lat-lon), JS8-Tactical
 '#TAG K:value' reports, storage with a map position, and /api/map/reports."""
 
+import math
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -53,10 +54,27 @@ def _to_mgrs(lat, lon):
 
 @pytest.mark.parametrize("lat,lon", [
     (42.44, -83.04), (-33.86, 151.21), (51.5, -0.12), (-54.8, -68.3), (64.1, -21.9), (1.29, 103.85),
+    (78.22, 15.65), (83.5, -40.0), (-77.85, 166.67), (-75.0, -179.9), (65.0, 179.9), (72.0005, 30.0),
 ])
 def test_mgrs_round_trip(lat, lon):
     back = geo.mgrs_to_latlon(_to_mgrs(lat, lon))
-    assert back[0] == pytest.approx(lat, abs=2e-5) and back[1] == pytest.approx(lon, abs=2e-5)
+    # a 1 m cell is more degrees of longitude near the poles
+    lon_tol = 2e-5 / max(math.cos(math.radians(lat)), 0.05)
+    assert back[0] == pytest.approx(lat, abs=2e-5) and back[1] == pytest.approx(lon, abs=lon_tol)
+
+
+@pytest.mark.parametrize("text", ["3XSU", "3XSU5050", "1XAU00", "60XAU"])
+def test_mgrs_square_not_in_its_zone_or_band(text):
+    # letters that name no square there used to project off the Earth (lon -896)
+    assert geo.mgrs_to_latlon(text) is None
+    assert geo.parse_location(text) is None or geo.parse_location(text).kind != "mgrs"
+
+
+def test_mgrs_coarse_cells_stay_in_range():
+    for text in ("18SUJ", "33XVG", "58CEU", "1CAU", "60WVU"):
+        ll = geo.mgrs_to_latlon(text)
+        if ll is not None:
+            assert -90 <= ll[0] <= 90 and -180 <= ll[1] <= 180
 
 
 def test_parse_location_kinds():

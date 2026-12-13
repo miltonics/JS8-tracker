@@ -62,6 +62,14 @@ From a look at other JS8 projects on GitHub (2026-12-11; ideas only, our own cod
 - [x] 31. Fill a net plan from a list (v0.9.25): QSY > Add a net > "Fill from a net list (CSV)…" reads a CSV you pick (e.g. Flrig-EMCOMM's HF_Digital_Nets.csv, GPL, not bundled), lists the JS8 nets, and fills name, dial, group, JS8 offset, and UTC day/time/length when the list gives them in UTC; nothing is stored until Save net
 - [x] 32. Desktop notifications for Watch hits (v0.9.26): "desktop notifications" box on the Watch tab; the browser's own notifications (offline), each new hit once, only while the page is in the background, more than 3 at once as one summary; click opens the Watch tab
 
+
+From a check of JS8-Tactical upstream (2026-12-13, 1.2.0-alpha.8; changes since 2026-12-09):
+
+- [x] 33. MGRS squares that aren't in their zone or band (v0.9.30): "3XSU" used to land at longitude -896; now a result outside its latitude band (half a cell of slack) or more than 6.5 degrees from its zone's centre line is not a location, and longitudes wrap into -180..180. Round trip now covers Svalbard, the far north, Antarctica and the date line
+- [ ] 34. Portable callsigns, /P and /M as their own stations (as desktop JS8Call): "same station" = whole callsign; "is me" = to == my call or to == base of my call. Today watch.py compares base calls (your /P traffic is skipped as your own) while inbox.py and tx.py compare whole calls; pick one rule and use it everywhere
+- [ ] 35. Read-only view for the local network (their "mesh dashboard"): optional, off by default; serve a read-only Traffic / Digest / Map page on the Wi-Fi or LAN address so others on a mesh can follow; no route that sends, queues or changes settings; Host header must match the bound address
+- [ ] 36. Live lists keep your place: a mouse-wheel or touchpad scroll up stops following the newest row, reaching the bottom follows again (their issue #132); check the Events list and the Tactical lists
+
 ## Still to do on the air
 
 - [x] @GHOSTNET SNR? (2026-12-10)
