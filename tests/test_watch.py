@@ -107,3 +107,12 @@ def test_api_and_ingest_hook(client, backend_module):
     assert client.get("/api/watch").json()["new"] == 0
     assert client.delete(f"/api/watch/{item_id}").status_code == 200
     assert client.delete(f"/api/watch/{item_id}").status_code == 404
+
+
+def test_own_portable_station_is_not_own(cur):
+    # your /P station heard at home is someone else, so it can raise a hit
+    p = ev("KE8SWO/P: @GHOSTNET EMERGENCY DRILL", group_name="@GHOSTNET")
+    assert {h["value"] for h in watch.check(cur, p, "KE8SWO", NOW)} == {"@GHOSTNET", "EMERGENCY"}
+    # operating as /P, your own /P transmissions are yours
+    q = ev("KE8SWO/P: @GHOSTNET EMERGENCY AGAIN", group_name="@GHOSTNET")
+    assert watch.check(cur, q, "KE8SWO/P", NOW) == []

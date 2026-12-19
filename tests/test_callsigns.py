@@ -81,3 +81,26 @@ def test_clean_stations_merges_and_removes(backend_module, temp_db, db_rows):
     assert ev == {"source_station": "K9DGY", "target_station": None}
     conns = db_rows("SELECT source, target FROM connections")
     assert conns == [{"source": "K9DGY", "target": "WR4ITH"}]
+
+
+# ---- own-callsign rules: /P and /M are their own stations (TODO item 34) -------
+
+from parsing import is_me, same_station, sender_call  # noqa: E402
+
+
+def test_sender_call_keeps_suffix():
+    assert sender_call("KE8SWO/P: @HB HEARTBEAT EN82") == "KE8SWO/P"
+    assert sender_call("ve3/ke8swo: hi") == "VE3/KE8SWO"
+    assert sender_call("KE8SWO: QSL") == "KE8SWO"
+    assert sender_call("@GHOSTNET CK IN") is None
+    assert sender_call("") is None and sender_call(None) is None
+
+
+def test_same_station_and_is_me():
+    assert same_station("ke8swo", "KE8SWO") and not same_station("KE8SWO/P", "KE8SWO")
+    assert not same_station(None, "KE8SWO") and not same_station("KE8SWO", "")
+    # home station: answers only to its own call
+    assert is_me("KE8SWO", "KE8SWO") and not is_me("KE8SWO/P", "KE8SWO")
+    # portable station: still answers to the base call
+    assert is_me("KE8SWO/P", "KE8SWO/P") and is_me("KE8SWO", "KE8SWO/P")
+    assert not is_me("KE8SWO/M", "KE8SWO/P") and not is_me(None, "KE8SWO")
