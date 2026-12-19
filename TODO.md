@@ -69,6 +69,7 @@ From a check of JS8-Tactical upstream (2026-12-13, 1.2.0-alpha.8; changes since 
 - [ ] 34. Portable callsigns, /P and /M as their own stations (as desktop JS8Call): "same station" = whole callsign; "is me" = to == my call or to == base of my call. Today watch.py compares base calls (your /P traffic is skipped as your own) while inbox.py and tx.py compare whole calls; pick one rule and use it everywhere
 - [ ] 35. Read-only view for the local network (their "mesh dashboard"): optional, off by default; serve a read-only Traffic / Digest / Map page on the Wi-Fi or LAN address so others on a mesh can follow; no route that sends, queues or changes settings; Host header must match the bound address
 - [ ] 36. Live lists keep your place: a mouse-wheel or touchpad scroll up stops following the newest row, reaching the bottom follows again (their issue #132); check the Events list and the Tactical lists
+- [x] 37. Automatic quiet at net time and skip the transmit confirm (v0.9.31): per-plan "automatically, without asking" quiet (autoquiet.py, background thread, start time to start + length); "Don't ask again" on the transmit dialog, back on in Settings
 
 ## Still to do on the air
 

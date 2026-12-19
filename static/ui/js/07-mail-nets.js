@@ -230,7 +230,7 @@ function renderNets() {
           <button class="tac-btn tx-go" onclick="prepareNet(${p.id}, 'switch')">Switch</button>
           <button class="tac-btn" onclick="editNetPlan(${p.id})">Edit</button>
           <button class="tac-btn" onclick="deleteNetPlan(${p.id})">Delete</button></span></div>
-      <div class="tac-meta">${escHtml(sched)}${p.next_start && !p.on_date ? ' · next ' + escHtml(new Date(p.next_start).toUTCString().slice(0, 22)) + 'Z' : ''}${p.heartbeat_min ? ' · heartbeat every ' + p.heartbeat_min + ' min' : ''}${p.quiet ? ' · 🔇 quiet during the net' : ''}${p.notes ? ' · ' + escHtml(p.notes) : ''}</div></div>`;
+      <div class="tac-meta">${escHtml(sched)}${p.next_start && !p.on_date ? ' · next ' + escHtml(new Date(p.next_start).toUTCString().slice(0, 22)) + 'Z' : ''}${p.heartbeat_min ? ' · heartbeat every ' + p.heartbeat_min + ' min' : ''}${p.quiet ? (p.auto_quiet ? ' · 🔇 quiet during the net (automatic)' : ' · 🔇 quiet during the net') : ''}${p.notes ? ' · ' + escHtml(p.notes) : ''}</div></div>`;
   }).join('') : '<div class="tac-meta" style="padding:4px 0;">No nets yet. Add one below.</div>';
   const daysEl = document.getElementById('qsy-days');
   if (!daysEl.children.length) {
@@ -302,6 +302,7 @@ function resetNetForm() {
     .forEach(id => document.getElementById(id).value = '');
   document.getElementById('qsy-speed').value = '';
   document.getElementById('qsy-quiet').checked = false;
+  document.getElementById('qsy-autoquiet').checked = false;
   document.querySelectorAll('.qsy-day').forEach(c => c.checked = true);
   qsyDateChanged();
   document.getElementById('qsy-form-title').textContent = 'Add a net';
@@ -324,6 +325,7 @@ function editNetPlan(id) {
   document.getElementById('qsy-hb').value = p.heartbeat_min ?? '';
   document.getElementById('qsy-notes').value = p.notes || '';
   document.getElementById('qsy-quiet').checked = !!p.quiet;
+  document.getElementById('qsy-autoquiet').checked = !!p.auto_quiet;
   document.getElementById('qsy-form-title').textContent = `Edit ${p.name}`;
   document.getElementById('qsy-form-wrap').open = true;
 }
@@ -343,7 +345,8 @@ async function saveNetPlan() {
     duration_min: document.getElementById('qsy-duration').value,
     heartbeat_min: document.getElementById('qsy-hb').value,
     notes: document.getElementById('qsy-notes').value,
-    quiet: document.getElementById('qsy-quiet').checked,
+    quiet: document.getElementById('qsy-quiet').checked || document.getElementById('qsy-autoquiet').checked,
+    auto_quiet: document.getElementById('qsy-autoquiet').checked,
   };
   const r = await fetch(`${API}/api/nets/plans`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));

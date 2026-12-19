@@ -132,3 +132,15 @@ def _coverage_worker() -> None:
             except Exception as exc:
                 print(f"[js8-tracker] tile cache trim failed: {exc}", flush=True)
         time.sleep(core.COVERAGE_SYNC_S)
+
+
+def _auto_quiet_worker() -> None:
+    """Net plans with automatic quiet: auto reply / HB off at the start time, back at the end."""
+    import autoquiet
+    time.sleep(15)
+    while True:
+        try:
+            autoquiet.tick(datetime.now(timezone.utc))
+        except Exception as exc:
+            print(f"[js8-tracker] auto quiet worker: {exc}", flush=True)
+        time.sleep(20)
