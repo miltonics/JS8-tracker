@@ -15,6 +15,7 @@ let _settings = {
   connectionFadeMinutes: 1,
   connectionDirectOnly: false,
   mapGrid: 'auto',   // auto = show Maidenhead grid when map tiles are unavailable
+  skipTxConfirm: false,  // true = transmit without the confirm dialog (Settings > Confirm before transmitting)
 };
 
 function loadSettings() {
@@ -56,6 +57,8 @@ function applySettings() {
   if (fadeLbl) fadeLbl.textContent = (_settings.connectionFadeMinutes || 1) + 'm';
   const dirEl = document.getElementById('s-direct-only');
   if (dirEl) dirEl.checked = !!_settings.connectionDirectOnly;
+  const txcEl = document.getElementById('s-txconfirm');
+  if (txcEl) txcEl.checked = !_settings.skipTxConfirm;
   const gridEl = document.getElementById('s-grid');
   if (gridEl) gridEl.value = _settings.mapGrid || 'auto';
   if (typeof applyGridMode === 'function') applyGridMode(_settings.mapGrid);
@@ -100,6 +103,13 @@ function setGridMode(mode) {
   _settings.mapGrid = mode;
   saveSettings();
   applyGridMode(mode);
+}
+
+function setTxConfirm(ask) {
+  _settings.skipTxConfirm = !ask;
+  const el = document.getElementById('s-txconfirm');
+  if (el) el.checked = ask;
+  saveSettings();
 }
 
 function setDirectOnly(checked) {

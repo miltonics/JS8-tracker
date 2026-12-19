@@ -81,12 +81,15 @@ def init_schema(cur: sqlite3.Cursor) -> None:
             notes TEXT,
             enabled INTEGER NOT NULL DEFAULT 1,
             quiet INTEGER NOT NULL DEFAULT 0,  -- offer quiet mode (auto reply / HB networking off) with the switch
+            auto_quiet INTEGER NOT NULL DEFAULT 0,  -- quiet goes on/off by itself at start/end (autoquiet.py)
             last_handled_at TEXT           -- start time of the last occurrence switched or skipped
         )
     """)
     cols = {r[1] for r in cur.execute("PRAGMA table_info(net_plans)")}
     if "quiet" not in cols:
         cur.execute("ALTER TABLE net_plans ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0")
+    if "auto_quiet" not in cols:
+        cur.execute("ALTER TABLE net_plans ADD COLUMN auto_quiet INTEGER NOT NULL DEFAULT 0")
     if "on_date" not in cols:
         cur.execute("ALTER TABLE net_plans ADD COLUMN on_date TEXT")
     cur.execute("""
@@ -163,14 +166,19 @@ def validate_plan(p: dict) -> dict:
         if not lo <= v <= hi:
             raise NetError(f"{label} must be {lo}-{hi} minutes")
         return v
+    duration = opt_int("duration_min", 5, 24 * 60, "duration")
+    auto_quiet = bool(p.get("auto_quiet"))
+    if auto_quiet and not (start and duration):
+        raise NetError("automatic quiet needs a start time and a length, so it knows when to turn things back on")
     return {
         "name": name, "group_name": group, "dial_hz": dial, "offset_hz": offset, "speed": speed,
         "days": ",".join(d for d in DAYS if d in days), "on_date": on_date, "start_utc": start,
-        "duration_min": opt_int("duration_min", 5, 24 * 60, "duration"),
+        "duration_min": duration,
         "heartbeat_min": opt_int("heartbeat_min", 10, 24 * 60, "heartbeat"),
         "notes": (str(p.get("notes") or "").strip() or None),
         "enabled": 1 if p.get("enabled", True) else 0,
-        "quiet": 1 if p.get("quiet") else 0,
+        "quiet": 1 if p.get("quiet") or auto_quiet else 0,
+        "auto_quiet": 1 if auto_quiet else 0,
     }
 
 

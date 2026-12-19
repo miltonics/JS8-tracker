@@ -95,6 +95,7 @@ def main() -> None:
     threading.Thread(target=workers._space_weather_worker, daemon=True, name="space-weather").start()
     threading.Thread(target=workers._coverage_worker, daemon=True, name="coverage").start()
     threading.Thread(target=workers._cot_worker, daemon=True, name="cot-out").start()
+    threading.Thread(target=workers._auto_quiet_worker, daemon=True, name="auto-quiet").start()
     api_thread = threading.Thread(target=ingest.js8call_api_listener, daemon=True, name="js8call-api")
     api_thread.start()
 

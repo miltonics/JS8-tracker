@@ -345,6 +345,8 @@ function _txModalButtons(kind) {
   document.getElementById('txm-halted').style.display = 'none';
   document.getElementById('txm-halt').style.display = 'none';
   document.getElementById('txm-js8').innerHTML = '';
+  document.getElementById('txm-noask-row').style.display = kind === 'tx' ? '' : 'none';
+  document.getElementById('txm-noask').checked = false;
 }
 
 // Frequency / speed change confirmation (net switcher)
@@ -436,6 +438,9 @@ async function checkJs8ForTx() {
   if (c.box_busy) {
     send.textContent = 'Send anyway (waits in JS8Call)';
     box.textContent = 'Replace box text';
+  } else if (_settings.skipTxConfirm && !p.kind) {
+    el.innerHTML += '<br><span class="tac-meta">Sending without asking (Settings > Confirm before transmitting).</span>';
+    confirmTx('send');                      // asking is off and JS8Call is clear
   }
 }
 
@@ -482,6 +487,7 @@ async function confirmTx(mode) {
   if (_txPending.kind === 'post') return confirmPost();
   if (_txPending.kind === 'quiet') return confirmQuiet();
   ['txm-send', 'txm-box'].forEach(id => document.getElementById(id).disabled = true);
+  if (document.getElementById('txm-noask').checked) setTxConfirm(false);
   try {
     const r = await fetch(`${API}/api/tx/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: _txPending.token, mode, box_ok: !!(_txPending.check && _txPending.check.box_busy) }) });

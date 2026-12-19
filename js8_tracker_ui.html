@@ -233,6 +233,13 @@
     </div>
 
     <div class="settings-row" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
+      <span class="settings-label" title="On: every transmission shows the confirm dialog with the exact text first. Off: it goes out as soon as JS8Call is checked (the dialog still shows if JS8Call's box is busy or something of ours is waiting). Frequency and quiet-mode changes always ask. Saved in this browser.">Confirm before transmitting</span>
+      <div class="settings-control">
+        <input type="checkbox" id="s-txconfirm" onchange="setTxConfirm(this.checked)"
+          style="accent-color:var(--cyan);cursor:pointer;width:14px;height:14px;">
+      </div>
+    </div>
+    <div class="settings-row" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
       <span class="settings-label" title="A backup is the database and config files in one .tar.gz in backups/ (newest 10 kept). Restore from a terminal with the tracker stopped: ./js8t-backup restore FILE">Backup</span>
       <div class="settings-control" style="gap:6px;">
         <span class="tac-meta" id="backup-stat">…</span>
@@ -318,6 +325,7 @@
       <button class="tac-btn" id="txm-skip" onclick="skipTxSchedule()" style="display:none;" title="Do not send this time; move to the next slot">Skip</button>
       <button class="tac-btn" onclick="closeTxModal(true)" style="margin-left:auto;">Cancel</button>
     </div>
+    <div class="tac-meta" id="txm-noask-row" style="margin-top:6px;"><label title="Transmissions then go out as soon as JS8Call is checked, with no dialog (scheduled reports and net heartbeats too, when this page is open). If JS8Call's box is busy or something of ours is still waiting, the dialog still shows. Turn asking back on in Settings."><input type="checkbox" id="txm-noask"> Don't ask again before transmitting (turn back on in Settings)</label></div>
     <div class="tac-meta" id="txm-err" style="color:var(--red);margin-top:6px;"></div>
   </div>
 </div>
@@ -556,6 +564,7 @@
             <label class="tx-lbl">Length min</label><input class="tac-input" id="qsy-duration" type="number" placeholder="stay" style="width:60px;"></div>
           <div class="tx-row"><label class="tx-lbl">Heartbeat</label><input class="tac-input" id="qsy-hb" type="number" placeholder="none" style="width:60px;"> <span class="tac-meta">min (asks each time)</span></div>
           <div class="tx-row"><label class="tac-meta" title="With the switch, also turn off JS8Call's auto reply, HB networking, HB acknowledgements and heartbeat timer; the Return puts back what was on. Both shown in the confirm first."><input type="checkbox" id="qsy-quiet"> Quiet during the net (auto reply and HB networking off, back on at Return)</label></div>
+          <div class="tx-row" style="padding-left:18px;"><label class="tac-meta" title="Needs a Start UTC and a Length. At the start time the tracker turns auto reply, HB networking, HB acks and the heartbeat timer off by itself, and puts back what was on when the length is up. Only the clock starts it, never traffic. The frequency switch still asks. Logged in the TX log."><input type="checkbox" id="qsy-autoquiet" onchange="if (this.checked) document.getElementById('qsy-quiet').checked = true"> Automatically at the start time, without asking (needs Start UTC and Length)</label></div>
           <div class="tx-row"><input class="tac-input" id="qsy-notes" placeholder="Notes (optional)" style="flex:1;"></div>
           <div class="tx-row"><button class="tac-btn" onclick="saveNetPlan()">Save net</button><button class="tac-btn" onclick="resetNetForm()">Clear</button></div>
           <div class="tac-meta">When a net starts, this page asks before changing frequency, and asks again at its end to go back. Nothing changes while the page is closed.</div>

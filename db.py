@@ -35,6 +35,7 @@ import mcforms
 import commstat
 import netlog
 import quiet
+import autoquiet
 from parsing import canonical_call
 from tactical_parser import extract_tactical
 
@@ -310,6 +311,7 @@ def init_db() -> None:
         commstat.init_schema(cur)
         netlog.init_schema(cur)
         quiet.init_schema(cur)
+        autoquiet.init_schema(cur)
 
         con.commit()
     finally:

@@ -1,7 +1,6 @@
 """Net switcher, QSY, quiet mode and the net log (every change confirmed)."""
 from __future__ import annotations
 
-import time
 from datetime import datetime, timezone
 from typing import Optional, Literal
 
@@ -14,6 +13,7 @@ import tx
 import nets
 import netlog
 import quiet
+import autoquiet
 
 import core
 
@@ -187,6 +187,9 @@ def _quiet_for_net(plan: dict, action: str, warnings: list) -> Optional[dict]:
         con.close()
     if action == "switch" and not plan.get("quiet"):
         return None
+    if action == "switch" and plan.get("auto_quiet"):
+        warnings.append("Quiet mode for this net goes on and off by itself at its start and end times.")
+        return None
     if action == "return" and not q:
         return None
     try:
@@ -211,30 +214,8 @@ def _quiet_for_net(plan: dict, action: str, warnings: list) -> Optional[dict]:
 
 
 def _apply_quiet(qp: dict, now: datetime, cur) -> tuple[Optional[str], list, Optional[dict], str]:
-    """Send the quiet-mode steps, read back, save or clear the saved state, log it.
-    Returns (error, missed, config after, description)."""
-    error = None
-    try:
-        for st in qp["steps"]:
-            core.send_js8call(st["command"], st["value"])
-            time.sleep(0.15)
-        after = core._read_js8_config(2.0) if qp["steps"] else qp["config"]
-    except tx.TxError as exc:
-        error, after = str(exc), None
-    missed = quiet.check(after, qp["steps"]) if after is not None else []
-    if after is None and error is None:
-        error = "JS8Call did not confirm the new settings"
-    desc = ("Quiet mode on: " if qp["action"] == "on" else "Quiet mode off: ") + (
-        ", ".join(f"{s['what']} {s['to']}" for s in qp["steps"]) or "nothing to change")
-    tx.log_tx(cur, now, desc, "config", f"quiet:{qp['action']}",
-              "sent" if error is None and not missed else f"error: {error or '; '.join(missed)}")
-    if error is None:
-        if qp["action"] == "on":
-            quiet.enter(cur, qp["config"], now, qp.get("log_id"))
-        elif not missed:
-            quiet.leave(cur)
-    print(f"[js8-tracker] {desc}", flush=True)
-    return error, missed, after, desc
+    """Send the quiet-mode steps, read back, save or clear the saved state, log it (see autoquiet.apply)."""
+    return autoquiet.apply(qp, now, cur)
 
 
 class QsyIn(BaseModel):
