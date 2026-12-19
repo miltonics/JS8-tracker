@@ -143,3 +143,16 @@ def test_post_for_pickup(client, fake_js8):
     log = client.get("/api/tx/log").json()[0]
     assert log["mode"] == "post" and log["result"] == "sent"
     assert client.post("/api/mail/prepare-post", json={"to": "NOPE", "text": "X"}).status_code == 422
+
+
+def test_classify_portable_rules():
+    def msgs():
+        return [{"type": "UNREAD", "to": "KE8SWO", "from": "W1AW", "utc": "1", "id": 1, "picked_up_by": []},
+                {"type": "UNREAD", "to": "KE8SWO/P", "from": "W1AW", "utc": "2", "id": 2, "picked_up_by": []},
+                {"type": "STORE", "to": "N0X", "from": "KE8SWO/P", "utc": "3", "id": 3, "picked_up_by": []}]
+    home = inbox.classify(msgs(), "KE8SWO")
+    assert {m["id"]: m["scope"] for m in home["for_me"]} == {1: "me", 2: "other"}   # /P mail isn't home's
+    assert [m["id"] for m in home["holding"]] == [3]                                 # nor its posts
+    port = inbox.classify(msgs(), "KE8SWO/P")
+    assert {m["id"]: m["scope"] for m in port["for_me"]} == {1: "me", 2: "me"}       # /P answers to the base
+    assert [m["id"] for m in port["posted"]] == [3]

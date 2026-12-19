@@ -16,6 +16,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Optional
 
+from parsing import same_station, sender_call
+
 from digest_export import Anonymizer, _hhmm
 
 QUERY_RE = re.compile(r"^(SNR\?|HEARTBEAT\?|GRID\?|INFO\?|STATUS\?|QUERY|CQ\b|AGN\?|HB\b|HEARTBEAT\b)")
@@ -129,18 +131,18 @@ def checkins(cur, log: dict, my_call: str, now: datetime) -> dict:
         FROM events e LEFT JOIN stations s ON s.callsign = e.source_station
         WHERE e.group_name = ? AND e.timestamp >= ? AND e.timestamp <= ?
         ORDER BY e.timestamp""", (log["group"], log["started_at"], end)).fetchall()
-    me = _base(my_call)
     by: dict[str, dict] = {}
     no_sender = []
     for ts, src, raw, snr, band, grid_txt, best in rows:
         if not src:
             no_sender.append({"ts": ts, "text": raw})
             continue
-        c = _base(src)
-        if c == me:
+        heard = sender_call(raw) or src
+        if same_station(heard, my_call):       # our own; our /P or /M station is a check-in
             continue
-        rep = _report(raw, src, log["group"])
-        st = by.setdefault(c, {"call": c, "as_heard": src, "first": ts, "last": ts, "n": 0, "snr": [],
+        c = _base(src)
+        rep = _report(raw, heard, log["group"])
+        st = by.setdefault(c, {"call": c, "as_heard": heard, "first": ts, "last": ts, "n": 0, "snr": [],
                                "grid": None, "band": band, "messages": [], "report": "", "source": "heard"})
         st["last"] = ts
         st["n"] += 1

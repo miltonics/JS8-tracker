@@ -198,6 +198,30 @@ def normalize_call(call: str) -> str:
     return canonical_call(call) or call.split("/")[0].upper().strip(_CALL_STRIP)
 
 
+def sender_call(raw_text: Optional[str]) -> Optional[str]:
+    """The sender's callsign as sent, suffix and prefix kept: "KE8SWO/P: @HB" -> "KE8SWO/P".
+    None when the text doesn't start with a callsign and a colon."""
+    m = re.match(r"^\s*([A-Z0-9]+(?:/[A-Z0-9]+){0,2})\s*:", (raw_text or "").upper())
+    return m.group(1) if m and canonical_call(m.group(1)) else None
+
+
+# Own-callsign rules, as in desktop JS8Call (and JS8-Tactical since 1.2.0-alpha.8):
+# a portable or mobile station (KE8SWO/P, KE8SWO/M) is a station of its own.
+
+def same_station(a: Optional[str], b: Optional[str]) -> bool:
+    """The whole callsign, suffix included: KE8SWO and KE8SWO/P are different stations."""
+    return bool(a and b) and a.strip().upper() == b.strip().upper()
+
+
+def is_me(to: Optional[str], my_call: Optional[str]) -> bool:
+    """Is a message to `to` for us? Our exact call, or the base of our call: a portable
+    KE8SWO/P still answers to KE8SWO; the home station KE8SWO does not answer to KE8SWO/P."""
+    if not (to and my_call):
+        return False
+    t, me = to.strip().upper(), my_call.strip().upper()
+    return t == me or t == canonical_call(me)
+
+
 def looks_like_callsign(token: str) -> bool:
     return canonical_call(token) is not None
 

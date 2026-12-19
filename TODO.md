@@ -66,10 +66,15 @@ From a look at other JS8 projects on GitHub (2026-12-11; ideas only, our own cod
 From a check of JS8-Tactical upstream (2026-12-13, 1.2.0-alpha.8; changes since 2026-12-09):
 
 - [x] 33. MGRS squares that aren't in their zone or band (v0.9.30): "3XSU" used to land at longitude -896; now a result outside its latitude band (half a cell of slack) or more than 6.5 degrees from its zone's centre line is not a location, and longitudes wrap into -180..180. Round trip now covers Svalbard, the far north, Antarctica and the date line
-- [ ] 34. Portable callsigns, /P and /M as their own stations (as desktop JS8Call): "same station" = whole callsign; "is me" = to == my call or to == base of my call. Today watch.py compares base calls (your /P traffic is skipped as your own) while inbox.py and tx.py compare whole calls; pick one rule and use it everywhere
+- [x] 34. Portable callsigns, /P and /M as their own stations, as desktop JS8Call (v0.9.32): parsing.same_station (whole callsign) and parsing.is_me (our call, or the base of our call: a /P station still answers to the base, home does not answer to /P), used for own traffic in Watch, Net log, Mail, Held and the TX checks. Your /P station heard at home now raises Watch hits and counts as a net check-in (shown as heard, KE8SWO/P). Stations, the map and events stay keyed by the base call
 - [ ] 35. Read-only view for the local network (their "mesh dashboard"): optional, off by default; serve a read-only Traffic / Digest / Map page on the Wi-Fi or LAN address so others on a mesh can follow; no route that sends, queues or changes settings; Host header must match the bound address
 - [ ] 36. Live lists keep your place: a mouse-wheel or touchpad scroll up stops following the newest row, reaching the bottom follows again (their issue #132); check the Events list and the Tactical lists
 - [x] 37. Automatic quiet at net time and skip the transmit confirm (v0.9.31): per-plan "automatically, without asking" quiet (autoquiet.py, background thread, start time to start + length); "Don't ask again" on the transmit dialog, back on in Settings
+
+From a check of JS8-Tactical upstream (2026-12-19, master after 1.2.0-alpha.8; changes since 2026-12-13):
+
+- [ ] 38. Check the radio moved after a QSY: after RIG.SET_FREQ (net switch, Return, by hand), read the dial back with RIG.GET_FREQ (once more after a short wait for a band change) and say so if it isn't where we asked, instead of logging "sent"; matters more now that nets run on a timer (item 37)
+- [ ] 39. Screenshot mode, display only: a Settings switch that shows a made-up callsign for every station (same station, same alias, keyed on this machine) and hides grids, MGRS and lat/lon in the page and on the map; nothing sent, stored or exported changes (the digest export's "No callsigns" stays as it is)
 
 ## Still to do on the air
 

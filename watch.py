@@ -12,6 +12,8 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
+from parsing import same_station, sender_call
+
 KINDS = ("call", "group", "keyword")
 LIVE_WINDOW = timedelta(minutes=15)
 KEEP_HITS = timedelta(days=30)
@@ -112,7 +114,8 @@ def matches(item: dict, ev: dict) -> bool:
 
 def check(cur, ev: dict, my_call: str, now: datetime) -> list[dict]:
     """Record hits for one stored event; returns the items it matched."""
-    if _base(ev.get("source_station")) == _base(my_call):
+    # our own transmissions only: our /P or /M station is someone else here
+    if same_station(sender_call(ev.get("raw_text")) or ev.get("source_station"), my_call):
         return []
     try:
         ts = datetime.fromisoformat(ev["timestamp"])

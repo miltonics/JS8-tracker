@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 import db
 from models import utc_now
+from parsing import is_me, same_station
 from digest_export import format_digest
 import nets
 import watch
@@ -388,9 +389,9 @@ def api_holding(
         con.close()
     for r in rows:
         r["acked"] = bool(r["acked"])
-        r["for_me"] = r["recipient"] == my_call
+        r["for_me"] = is_me(r["recipient"], my_call)
         r["for_team"] = r["recipient"] in team
-        r["by_me"] = my_call in (r["originator"], r["holder"])
+        r["by_me"] = same_station(r["originator"], my_call) or same_station(r["holder"], my_call)
     rows.sort(key=lambda r: (not r["for_me"], not r["for_team"]))   # stable: newest first within each
     return {"window_minutes": minutes, "my_call": my_call, "counts": counts, "messages": rows,
             "queries": queries}

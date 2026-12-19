@@ -149,3 +149,12 @@ def test_ack_checkins(backend_module, temp_db, monkeypatch):
     assert [x["call"] for x in c.get(f"/api/netlog/{log_id}").json()["checkins"] if not x["acked_at"]] == ["KR4QMP"]
     ours.close()
     js8.close()
+
+
+def test_own_portable_station_checks_in(cur):
+    ev(cur, 10, "KE8SWO", "QSL ALL")                         # net control: not a check-in
+    ev(cur, 8, "KE8SWO/P", "CHECK IN FROM THE TRUCK")        # your portable station is one
+    netlog.start(cur, "@GHOSTNET", NOW, back_min=30)
+    d = netlog.checkins(cur, netlog.active(cur), "KE8SWO", NOW)
+    assert [(c["call"], c["as_heard"]) for c in d["checkins"]] == [("KE8SWO", "KE8SWO/P")]
+    assert d["checkins"][0]["report"] == "CHECK IN FROM THE TRUCK"

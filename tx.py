@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from parsing import looks_like_callsign
+from parsing import looks_like_callsign, same_station
 from tactical_parser import JS8T_TYPES, parse_js8t_report
 
 # ---- forms --------------------------------------------------------------------
@@ -388,7 +388,7 @@ def agn_plan(cur: sqlite3.Cursor, event_id: str, my_call: Optional[str]) -> dict
     if not sender:
         raise TxError("sender unknown: the first frame (which carries the callsign) was lost, "
                       "and no station was heard on that audio offset around then")
-    if my_call and sender == my_call:
+    if same_station(sender, my_call):
         raise TxError("that partial message is your own transmission")
 
     warnings = []
@@ -432,7 +432,7 @@ def snr_plan(cur, call: str, kind: str, now: datetime, my_call: str = "") -> dic
                 "warnings": [f"Every station in {call} that hears you answers; expect several replies over the next few minutes."]}
     if not looks_like_callsign(call):
         raise TxError(f"'{call}' is not a callsign or @GROUP")
-    if my_call and call == my_call.upper():
+    if same_station(call, my_call):         # your /P or /M station is fine to ask
         raise TxError("that is your own callsign")
     cur.execute("""SELECT rx_snr, timestamp FROM events
                    WHERE source_station = ? AND rx_snr IS NOT NULL

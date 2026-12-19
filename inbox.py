@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from parsing import canonical_call, is_me, same_station
+
 DATA_ROOT = Path.home() / ".local" / "share"
 
 
@@ -84,11 +86,11 @@ def classify(msgs: list[dict], my_call: str) -> dict[str, list[dict]]:
     views: dict[str, list[dict]] = {"for_me": [], "holding": [], "posted": []}
     for m in msgs:
         if m["type"] in ("UNREAD", "READ"):
-            m["scope"] = "me" if m["to"] == me else ("group" if m["to"].startswith("@") else "other")
+            m["scope"] = "me" if is_me(m["to"], me) else ("group" if m["to"].startswith("@") else "other")
             views["for_me"].append(m)
         elif m["type"] in ("STORE", "DELIVERED"):
             m["delivered"] = m["type"] == "DELIVERED" or bool(m["picked_up_by"])
-            views["posted" if m["from"] == me else "holding"].append(m)
+            views["posted" if same_station(m["from"], me) else "holding"].append(m)
     for v in views.values():
         v.sort(key=lambda m: (m["utc"] or "", m["id"]), reverse=True)
     return views
@@ -99,8 +101,8 @@ def offers_for(cur: sqlite3.Cursor, my_call: str) -> list[dict]:
     (from the overheard store-and-forward tracking in holding.py)."""
     cur.execute("""
         SELECT holder, originator, msg_id, body, status, last_at, band FROM held_messages
-        WHERE recipient = ? AND status IN ('stored', 'announced', 'requested')
+        WHERE recipient IN (?, ?) AND status IN ('stored', 'announced', 'requested')
         ORDER BY last_at DESC
-    """, ((my_call or "").upper(),))
+    """, ((my_call or "").upper(), canonical_call(my_call) or (my_call or "").upper()))
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, r)) for r in cur.fetchall()]
