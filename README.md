@@ -136,6 +136,8 @@ INFO:     Uvicorn running on socket ('127.0.0.1', 5000)
 
 Open your browser to: **http://127.0.0.1:5000**
 
+Only this page can use the tracker's API. Other web sites open in the same browser are refused, so they can't make the tracker transmit or change your rig. If you reach the tracker under another name (for example over a LAN, after changing `HTTP_HOST`), add that name to `JS8T_ALLOWED_HOSTS` (comma-separated) before starting it.
+
 To stop: `Ctrl+C`
 
 ### Daily use

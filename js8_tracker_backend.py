@@ -20,10 +20,10 @@ import threading
 
 import uvicorn
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 import core
+import localguard
 import ingest
 import workers
 from db import init_db
@@ -32,12 +32,10 @@ from routes import predict, rig, stations, system, tactical, transmit
 
 app = FastAPI(title="JS8-tracker")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Only the tracker's own page may use the API: no CORS, Host must be this
+# machine, no changes from other web sites (see localguard.py).
+localguard.add_hosts([core.HTTP_HOST])
+app.add_middleware(localguard.LocalOnlyMiddleware)
 
 for _r in (stations, tactical, transmit, rig, predict, system):
     app.include_router(_r.router)
