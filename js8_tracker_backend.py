@@ -28,7 +28,7 @@ import ingest
 import workers
 from db import init_db
 from lookups import CA_DB_PATH, FCC_DB_PATH, HAMQTH_CRED_FILE, HamQTHClient, load_hamqth_credentials
-from routes import predict, rig, stations, system, tactical, transmit
+from routes import mesh as mesh_routes, predict, rig, stations, system, tactical, transmit
 
 app = FastAPI(title="JS8-tracker")
 
@@ -37,7 +37,7 @@ app = FastAPI(title="JS8-tracker")
 localguard.add_hosts([core.HTTP_HOST])
 app.add_middleware(localguard.LocalOnlyMiddleware)
 
-for _r in (stations, tactical, transmit, rig, predict, system):
+for _r in (stations, tactical, transmit, rig, predict, system, mesh_routes):
     app.include_router(_r.router)
 
 # Vendored Leaflet and D3 plus the UI's own CSS/JS (no CDN, works offline)
@@ -94,6 +94,7 @@ def main() -> None:
     threading.Thread(target=workers._coverage_worker, daemon=True, name="coverage").start()
     threading.Thread(target=workers._cot_worker, daemon=True, name="cot-out").start()
     threading.Thread(target=workers._auto_quiet_worker, daemon=True, name="auto-quiet").start()
+    threading.Thread(target=core.mesh_link.run, daemon=True, name="mesh-in").start()
     api_thread = threading.Thread(target=ingest.js8call_api_listener, daemon=True, name="js8call-api")
     api_thread.start()
 

@@ -1,4 +1,4 @@
-// 10-main.js: Poll loops, fit button, reports on the map. Starts the app (11-voacap.js adds the prediction layer after it).
+// 10-main.js: Poll loops, fit button, reports on the map. Starts the app (11-voacap.js and 12-mesh.js add their layers after it).
 // Classic script: shares globals with the other files, loaded in number order.
 
 // ── POLL LOOPS ────────────────────────────────────────────
@@ -211,6 +211,7 @@ function fitAllStations() {
       if (ll) points.push(ll);
     }
   });
+  if (_showMesh) meshPlaced().forEach(n => points.push([n.lat, n.lon]));
   if (points.length === 0) return;
   if (points.length === 1) { map.setView(points[0], 8); return; }
   map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 10 });

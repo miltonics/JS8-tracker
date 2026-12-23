@@ -82,7 +82,13 @@ From a look at JS8-Tactical's layout, security and stability fixes (2026-12-23, 
 - [x] 41. Map: stations in the same grid square share one dot with a count (v0.9.34); clicking it lists them, newest first, and a name in the list opens that station. A dot in our own square sits just below the ★ pin
 - [ ] 42. Rest of the map idea in their fb8e250d: callsigns only where they fit (labels of neighbouring squares can still overlap); contact lines between other stations off until asked for. For item 35, when it comes back: phone-width layout (their 5639312c) and the same Host check
 
+From the plan to bring all the networks into one picture (2026-12-23):
+
+- [x] 43. Meshtastic in, receive only (v0.9.36, mesh.py): one board on USB, positions and texts on the map and in Traffic > Mesh; own tables, nothing goes to the mesh, JS8 or ATAK. Tested against a simulated board only
+
 ## Still to do on the air
+
+- [ ] Meshtastic in with a real T114: found by itself, a friend's position and text show up, unplug and replug
 
 - [x] @GHOSTNET SNR? (2026-12-10)
 - [ ] AGN? on a partial message

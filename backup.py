@@ -34,12 +34,13 @@ from typing import Optional
 
 HERE = Path(__file__).resolve().parent
 DB_NAME = "js8_tracker_phase2.db"
-CONFIG_FILES = ("station_config.json", "cot_config.json", "voacap_config.json")
+CONFIG_FILES = ("station_config.json", "cot_config.json", "voacap_config.json", "mesh_config.json")
 BACKUP_DIR = Path(os.environ.get("JS8T_BACKUP_DIR", str(HERE / "backups")))
 PID_FILE = HERE.parent / "logs" / "js8tracker.pid"
 KEEP = 10
 PREFIX = "js8-tracker-backup-"
-COUNT_TABLES = ("events", "stations", "rf_obs", "tx_log", "mc_forms", "net_logs", "watch_items", "tactical_reports")
+COUNT_TABLES = ("events", "stations", "rf_obs", "tx_log", "mc_forms", "net_logs", "watch_items", "tactical_reports",
+                "mesh_messages")
 
 
 class BackupError(Exception):

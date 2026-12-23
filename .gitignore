@@ -20,6 +20,7 @@ station_config.json
 .backup-before-*
 *.db.bak-*
 cot_config.json
+mesh_config.json
 tile_cache/
 backups/
 voacap_cache/
