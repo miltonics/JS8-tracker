@@ -192,6 +192,18 @@ def evaluate(s: dict, now: datetime) -> dict:
     else:
         out.append(_check("disk", "Disk space", "ok", (f"{free / 1e9:.0f} GB free; " if free is not None else "") + f"database {db_mb:.0f} MB"))
 
+    # Meshtastic board, only once it is switched on
+    m = s.get("mesh") or {}
+    if m.get("enabled"):
+        if m.get("state") == "connected":
+            out.append(_check("mesh", "Meshtastic board", "ok",
+                              f"connected; last packet {_ago(_age(m.get('last_packet_at'), now))}"))
+        elif m.get("state") == "connecting":
+            out.append(_check("mesh", "Meshtastic board", "info", "connecting"))
+        else:
+            out.append(_check("mesh", "Meshtastic board", "warn", "not connected",
+                              m.get("detail") or "Check it is plugged in, or switch it off in Settings."))
+
     # Modes worth knowing about
     if s.get("quiet"):
         out.append(_check("quiet", "Quiet mode", "info", f"on since {s['quiet']['since'][11:16]}Z: auto reply and HB networking off",

@@ -55,6 +55,7 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
   - Propagation cloud (switch on the Prop tab): You hear can be raw SNR or "vs usual" (each station against its own median here over the last 90 days on the same band, so its power and antenna cancel out: blue worse, grey usual, green better; new stations hollow until 10 readings on 3 days); one continuous colour-coded field filled in between stations (distance-weighted, fading 600 km past the last station), real stations as dots with SNR on hover; You hear (your decode SNR), Hear you (their reports) or Two-way status; 1h, 6h, 24h, 7d, per band; legend on the map with × to turn it off; refreshes every minute
   - Mail (Tactical > Mail): JS8Call's own inbox, read-only: For me (to you, or your groups), Holding (left with you for others, waiting or delivered), Posted (yours, with who picked up group posts); stations heard holding messages for you, with Ask for it (QUERY MSG n); QUERY MSGS to any station or group; Post for pickup (INBOX.STORE_MESSAGE), also from the Send tab; every send or post confirmed
   - Relay finder: for any station, which stations have been heard with both of you on the same band, ranked, with the JS8 relay address (R>X)
+  - Meshtastic in (v0.9.36, Settings > Meshtastic in, off by default): stations and texts heard by a Meshtastic board on USB, as pink hexagons on the map (⬡ button, on/off) and in Traffic > Mesh. Receive only; see "Meshtastic board" below
   - Tactical digest export: copy to clipboard or save as .txt, reports only or the full log, with an option to replace callsigns with STN-n aliases
 
 ---
@@ -148,6 +149,25 @@ To stop: `Ctrl+C`
 3. Open http://127.0.0.1:5000
 
 The database keeps history between sessions and prunes automatically.
+
+---
+
+## Meshtastic board (optional, receive only)
+
+A Meshtastic board such as a Heltec T114, plugged in by USB, puts the stations and texts it hears on the tracker's map.
+
+1. The board needs Meshtastic on it, with the region set, and the same channel as your friends. Use the Meshtastic phone app for that.
+2. Once per computer, allow yourself to use USB serial ports, then restart the computer: `sudo usermod -aG dialout $USER`
+3. Plug the board in with a data cable and switch on ⚙ Settings > **Meshtastic in**. "Find the board by itself" works when one board is plugged in; with more, choose it from the list.
+
+Good to know:
+
+- **Nothing is sent.** The tracker only asks the board for its node list and keeps the USB link alive; every other write to the board is blocked in `mesh.py`. The board itself still announces itself and relays for others, as every Meshtastic board does.
+- Mesh traffic stays apart: it is not mixed into the JS8 stations and does not go out by JS8 or to ATAK.
+- One program at a time can use the board over USB. A board running Reticulum (RNode) looks the same from outside, so with one of each plugged in, choose the Meshtastic one yourself.
+- "Find the board by itself" never opens a port that could belong to a radio. Choose such a port by hand only if you know it is the board: opening a radio's port can key it.
+- Many senders blur their position (the popup says by how much), so several stations can share one hexagon with a count.
+- Only the latest position is kept, so mesh stations are not drawn during Replay. Texts are kept 7 days, stations 30.
 
 ---
 

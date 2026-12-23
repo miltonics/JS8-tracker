@@ -230,9 +230,11 @@ async function sendCotTest() {
 function toggleSettings() {
   const p = document.getElementById('settings-panel');
   p.classList.toggle('visible');
-  if (p.classList.contains('visible')) { loadStationFields(); loadCot(); }
+  if (p.classList.contains('visible')) { loadStationFields(); loadCot(); loadMeshSettings(); }
   // sit just under the header, however tall it is
-  p.style.top = (document.getElementById('header').getBoundingClientRect().bottom + 6) + 'px';
+  const top = document.getElementById('header').getBoundingClientRect().bottom + 6;
+  p.style.top = top + 'px';
+  p.style.maxHeight = `calc(100vh - ${top + 8}px)`;     // longer than the screen: it scrolls
 }
 
 function toggleHeader() {
@@ -594,7 +596,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.35";
+const UI_VERSION = "0.9.36";
 let _replayNow = null;
 
 function _nowMs() {

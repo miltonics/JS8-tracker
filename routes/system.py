@@ -133,6 +133,7 @@ def api_health() -> dict:
         snap["disk_free"] = shutil.disk_usage(Path(db.DB_PATH).resolve().parent).free
     except OSError:
         pass
+    snap["mesh"] = core.mesh_link.status()
     snap["uptime_s"] = (now - datetime.fromisoformat(core.STARTED_AT)).total_seconds()
     return health.evaluate(snap, now)
 
