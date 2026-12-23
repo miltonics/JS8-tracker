@@ -2,7 +2,9 @@
 // Classic script: shares globals with the other files, loaded in number order.
 
 // ── CONFIG ────────────────────────────────────────────────
-const API = 'http://127.0.0.1:5000';
+// Same origin as the page: the server sends no CORS headers (localguard.py), so
+// opening the page as localhost or 127.0.0.1 both work, and other sites can't call us.
+const API = '';
 
 
 // ── SETTINGS PERSISTENCE ────────────────────────────────
@@ -592,7 +594,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.29";
+const UI_VERSION = "0.9.33";
 let _replayNow = null;
 
 function _nowMs() {

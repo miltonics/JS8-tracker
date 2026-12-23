@@ -12,6 +12,9 @@ if str(ROOT) not in sys.path:
 
 import db as db_module  # noqa: E402
 import js8_tracker_backend as backend  # noqa: E402
+import localguard  # noqa: E402
+
+localguard.add_hosts(["testserver"])      # TestClient's Host header
 
 
 @pytest.fixture
