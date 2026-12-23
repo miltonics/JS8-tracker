@@ -284,6 +284,141 @@ function selectGroup(name) {
   renderMap();
 }
 
+// ── MAP DOTS ──────────────────────────────────────────────
+// A grid square has one drawing position, so stations with the same grid land
+// exactly on top of each other. They share one dot with a count instead;
+// clicking it lists them.
+function spotKey(ll) {
+  return ll ? `${ll[0].toFixed(4)},${ll[1].toFixed(4)}` : null;
+}
+
+// [{key, ll, stations}], each spot's stations newest first
+function groupBySpot(stations) {
+  const spots = new Map();
+  stations.forEach(s => {
+    const ll = gridToLatLon(s.best_grid);
+    if (!ll) return;
+    const key = spotKey(ll);
+    if (!spots.has(key)) spots.set(key, { key, ll, stations: [] });
+    spots.get(key).stations.push(s);
+  });
+  spots.forEach(spot => spot.stations.sort((a, b) => new Date(b.last_heard_at) - new Date(a.last_heard_at)));
+  return [...spots.values()];
+}
+
+function stationColor(s) {
+  const age = ageClass(s.last_heard_at);
+  return age === 'current' ? layerColor(s.hearing_layer) : (age === 'recent' ? '#f0a020' : '#2e404f');
+}
+
+// Callsigns next to a dot: highlighted ones first, the rest as "+N"
+function spotLabel(spot, isHighlighted, zoom) {
+  const marked = spot.stations.filter(isHighlighted);
+  if (zoom < 6 && !marked.length) return '';
+  const max = zoom >= 8 ? 4 : 2;
+  const ordered = zoom < 6 ? marked : [...marked, ...spot.stations.filter(s => !isHighlighted(s))];
+  const names = ordered.slice(0, max).map(s => s.callsign);
+  const rest = spot.stations.length - names.length;
+  return names.join(' ') + (rest ? ` +${rest}` : '');
+}
+
+function stationPopupHtml(s) {
+  return `
+    <div class="popup-call">${s.callsign}</div>
+    <div class="popup-row"><span class="popup-label">Grid</span><span class="popup-value popup-grid">${s.best_grid || '—'} <span class="popup-src">${s.best_grid_source}</span></span></div>
+    <div class="popup-row"><span class="popup-label">Layer</span><span class="popup-value">${s.hearing_layer}</span></div>
+    <div class="popup-row"><span class="popup-label">Conf</span><span class="popup-value">${s.confidence}</span></div>
+    <div class="popup-row"><span class="popup-label">SNR</span><span class="popup-value">${s.last_snr !== null ? s.last_snr+'dB' : '—'}</span></div>
+    <div class="popup-row"><span class="popup-label">Heard</span><span class="popup-value">${fmtAge(s.last_heard_at)}</span></div>
+    <div class="popup-row"><span class="popup-label">Events</span><span class="popup-value">${s.event_count}</span></div>
+  `;
+}
+
+function drawSpot(spot, atMyStation, groupMembers) {
+  const { ll, stations } = spot;
+  const count = stations.length;
+  const isPicked = s => selectedCall === s.callsign ||
+    !!selectedEvent && (s.callsign === selectedEvent.src || s.callsign === selectedEvent.dst);
+  const isMember = s => groupMembers.has(s.callsign);
+
+  const newest  = stations[0];                       // the dot takes the newest station's colour
+  const stale   = ageClass(newest.last_heard_at) === 'stale';
+  const color   = stationColor(newest);
+  const picked  = stations.some(isPicked);
+  const member  = stations.some(isMember);
+  const blink   = stations.some(s => blinkingCalls.has(s.callsign));
+  const dimmed  = selectedGroup && !member;
+  const opacity = (stale ? (count > 1 ? 0.7 : 0.4) : 1.0) * (dimmed ? 0.25 : 1);
+  const size    = (count > 1 ? 20 : 10) + (picked || member ? 3 : 0);
+  const border  = picked ? '2px solid #fff' : member ? '2px solid var(--cyan)' : '1px solid rgba(0,0,0,0.5)';
+  const glow    = picked ? 8 : member ? 6 : 4;
+  // In our own square, sit below the ★ pin instead of under it
+  const drop = atMyStation ? size / 2 + 9 : 0;
+
+  const icon = L.divIcon({
+    className: blink ? 'blink-marker' : '',
+    html: `<div class="map-dot" style="width:${size}px;height:${size}px;background:${color};border:${border};opacity:${opacity};box-shadow:0 0 ${glow}px ${color};color:${stale ? '#fff' : '#0b0f14'};">${count > 1 ? count : ''}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2 - drop],
+  });
+  const marker = L.marker(ll, { icon, title: count > 1 ? `${count} stations in this grid square` : '' }).addTo(markerLayer);
+  if (count > 1) {
+    marker.on('click', () => openSpotPopup(spot));
+  } else {
+    marker.on('click', () => selectStation(newest.callsign));
+    marker.bindPopup(stationPopupHtml(newest));
+  }
+
+  const text = spotLabel(spot, isPicked, map.getZoom());
+  if (!text) return;
+  const labelIcon = L.divIcon({
+    className: '',
+    html: `<div style="font-family:'Share Tech Mono',monospace;font-size:var(--fs-sm);color:${color};white-space:nowrap;pointer-events:none;margin-left:${count > 1 ? 14 : 8}px;margin-top:-5px;">${escHtml(text)}</div>`,
+    iconSize: [120, 14], iconAnchor: [0, 7 - drop],
+  });
+  L.marker(ll, { icon: labelIcon, interactive: false }).addTo(markerLayer);
+}
+
+// The list for a shared dot. It belongs to the map, not to the marker, because
+// every refresh replaces the markers and would close it while being read.
+let _spotPopup = null;   // {key, popup, el}
+
+function openSpotPopup(spot) {
+  const el = document.createElement('div');
+  el.addEventListener('click', e => {
+    // The redraw replaces the clicked row, after which Leaflet would take this
+    // for a click on the bare map and close the list
+    e.stopPropagation();
+    const row = e.target.closest('.spot-row');
+    if (row) selectStation(row.dataset.call);
+  });
+  fillSpotPopup(el, spot);
+  const popup = L.popup({ offset: [0, -6], minWidth: 190 }).setLatLng(spot.ll).setContent(el);
+  popup.on('remove', () => { if (_spotPopup && _spotPopup.popup === popup) _spotPopup = null; });
+  popup.openOn(map);
+  _spotPopup = { key: spot.key, popup, el };
+}
+
+function fillSpotPopup(el, spot) {
+  const scroll = el.querySelector('.spot-list')?.scrollTop || 0;
+  const grids = [...new Set(spot.stations.map(s => s.best_grid.toUpperCase()))].join(' ');
+  el.innerHTML = `
+    <div class="popup-call">${escHtml(grids)} · ${spot.stations.length} station${spot.stations.length === 1 ? '' : 's'}</div>
+    <div class="spot-list">${spot.stations.map(s => `
+      <div class="popup-row spot-row ${selectedCall === s.callsign ? 'selected' : ''}" data-call="${escHtml(s.callsign)}">
+        <span class="layer-${s.hearing_layer}">${escHtml(s.callsign)}</span>
+        <span class="popup-label">${s.last_snr !== null ? s.last_snr + 'dB · ' : ''}${fmtAge(s.last_heard_at)}</span>
+      </div>`).join('')}</div>`;
+  el.querySelector('.spot-list').scrollTop = scroll;
+}
+
+function refreshSpotPopup(spots) {
+  if (!_spotPopup) return;
+  const spot = spots.find(x => x.key === _spotPopup.key);
+  if (spot) fillSpotPopup(_spotPopup.el, spot);
+  else map.closePopup(_spotPopup.popup);
+}
+
 // ── MAP ───────────────────────────────────────────────────
 function renderMap() {
   markerLayer.clearLayers();
@@ -309,60 +444,15 @@ function renderMap() {
     if (myLL) stationPos[_myCall] = myLL;
   }
 
-  visible.forEach(s => {
-    const ll = gridToLatLon(s.best_grid);
-    if (!ll) return;
-    stationPos[s.callsign] = ll;
-
-    const age      = ageClass(s.last_heard_at);
-    const color    = age === 'current' ? layerColor(s.hearing_layer) : (age === 'recent' ? '#f0a020' : '#2e404f');
-    const isSelected = selectedCall === s.callsign;
-    const size     = isSelected ? 14 : 10;
-    const opacity  = age === 'stale' ? 0.4 : 1.0;
-
-    const isBlink     = blinkingCalls.has(s.callsign);
-    const isGroupMember = selectedGroup && (_groups.find(g => g.name === selectedGroup)?.members || []).includes(s.callsign);
-    const isEventSel  = selectedEvent && (s.callsign === selectedEvent.src || s.callsign === selectedEvent.dst);
-    const dotSize  = (isSelected || isEventSel || isGroupMember) ? 13 : 10;
-    const dotBorder = (isSelected || isEventSel) ? '2px solid #fff' : isGroupMember ? `2px solid var(--cyan)` : '1px solid rgba(0,0,0,0.5)';
-    const dotGlow   = (isSelected || isEventSel) ? 8 : isGroupMember ? 6 : 4;
-
-    const dimmed = selectedGroup && !isGroupMember;
-    const icon = L.divIcon({
-      className: isBlink ? 'blink-marker' : '',
-      html: `<div style="
-        width:${dotSize}px;height:${dotSize}px;
-        background:${color};
-        border:${dotBorder};
-        border-radius:50%;
-        opacity:${dimmed ? opacity * 0.25 : opacity};
-        box-shadow:0 0 ${dotGlow}px ${color};
-        cursor:pointer;
-      "></div>`,
-      iconSize: [dotSize, dotSize],
-      iconAnchor: [dotSize/2, dotSize/2],
-    });
-
-    // Build label icon
-    const showLabel = isSelected || isEventSel || map.getZoom() >= 6;
-    const labelHtml = showLabel ? `<div style="font-family:'Share Tech Mono',monospace;font-size:var(--fs-sm);color:${color};white-space:nowrap;pointer-events:none;margin-left:8px;margin-top:-5px;">${s.callsign}</div>` : '';
-    const labelIcon = L.divIcon({ className: '', html: labelHtml, iconSize: [120, 14], iconAnchor: [0, 7] });
-
-    // Use cached markers to avoid flicker during replay
-    const marker = L.marker(ll, { icon }).addTo(markerLayer);
-    marker.on('click', () => selectStation(s.callsign));
-    L.marker(ll, { icon: labelIcon, interactive: false }).addTo(markerLayer);
-
-    marker.bindPopup(`
-      <div class="popup-call">${s.callsign}</div>
-      <div class="popup-row"><span class="popup-label">Grid</span><span class="popup-value popup-grid">${s.best_grid || '—'} <span class="popup-src">${s.best_grid_source}</span></span></div>
-      <div class="popup-row"><span class="popup-label">Layer</span><span class="popup-value">${s.hearing_layer}</span></div>
-      <div class="popup-row"><span class="popup-label">Conf</span><span class="popup-value">${s.confidence}</span></div>
-      <div class="popup-row"><span class="popup-label">SNR</span><span class="popup-value">${s.last_snr !== null ? s.last_snr+'dB' : '—'}</span></div>
-      <div class="popup-row"><span class="popup-label">Heard</span><span class="popup-value">${fmtAge(s.last_heard_at)}</span></div>
-      <div class="popup-row"><span class="popup-label">Events</span><span class="popup-value">${s.event_count}</span></div>
-    `);
+  // One dot per spot: stations drawn at the same place share it (see groupBySpot)
+  const spots = groupBySpot(visible);
+  const myKey = _myGrid && !_replayNow ? spotKey(gridToLatLon(_myGrid)) : null;
+  const groupMembers = new Set(selectedGroup ? (_groups.find(g => g.name === selectedGroup)?.members || []) : []);
+  spots.forEach(spot => {
+    spot.stations.forEach(s => { stationPos[s.callsign] = spot.ll; });
+    drawSpot(spot, spot.key === myKey, groupMembers);
   });
+  refreshSpotPopup(spots);
 
   // Determine highlighted connection for selected event
   const hlSrc = selectedEvent ? selectedEvent.src : null;

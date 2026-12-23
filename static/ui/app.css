@@ -234,9 +234,9 @@ html, body {
   font-family: var(--mono);
   letter-spacing: 0.05em;
 }
-.station-call.layer-direct   { color: var(--green); }
-.station-call.layer-reported { color: var(--amber); }
-.station-call.layer-inferred { color: #8060c0; }
+.station-call.layer-direct, .spot-row .layer-direct   { color: var(--green); }
+.station-call.layer-reported, .spot-row .layer-reported { color: var(--amber); }
+.station-call.layer-inferred, .spot-row .layer-inferred { color: #8060c0; }
 
 .station-meta {
   font-size: var(--fs-sm);
@@ -498,15 +498,15 @@ button:disabled { cursor: not-allowed; }
   color: var(--text) !important;
   border-color: var(--border) !important;
 }
-.leaflet-popup-content-wrapper {
+#map .leaflet-popup-content-wrapper {
   background: var(--bg2);
   border: 1px solid var(--border2);
   color: var(--text);
   border-radius: 2px;
   box-shadow: 0 4px 20px rgba(0,0,0,0.8);
 }
-.leaflet-popup-tip { background: var(--bg2); }
-.leaflet-popup-content { margin: 10px 12px; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.6; }
+#map .leaflet-popup-tip { background: var(--bg2); }
+#map .leaflet-popup-content { margin: 10px 12px; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.6; }
 
 /* Station markers */
 .station-marker {
@@ -802,6 +802,10 @@ button:disabled { cursor: not-allowed; }
 .popup-value  { color: var(--text); }
 .popup-grid   { color: var(--cyan); }
 .popup-src    { color: var(--text-mute); font-size: var(--fs-sm); }
+.map-dot      { box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 50%; font: bold 11px/1 var(--mono); cursor: pointer; }
+.spot-list    { max-height: 180px; overflow-y: auto; }
+.spot-row     { cursor: pointer; padding: 1px 4px; }
+.spot-row:hover, .spot-row.selected { background: rgba(32, 200, 208, 0.15); }
 
 /* ── DECAY LEGEND ──────────────────────────────────────── */
 #decay-legend {
