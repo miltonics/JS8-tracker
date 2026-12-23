@@ -164,10 +164,27 @@ async function readRig() {
   } catch (e) { document.getElementById('qsy-rig').textContent = 'Could not reach the tracker'; }
 }
 
+// The tracker reads the dial back after a frequency change; say so when the radio isn't there
+let _dialDismissed = null;
+function showDialCheck(c) {
+  const bad = !!c && c.state !== 'ok' && c.id !== _dialDismissed;
+  if (bad) document.getElementById('dial-warn-text').textContent = c.text;
+  const el = document.getElementById('dial-warn');
+  el.dataset.id = c ? c.id : '';
+  if (bad && !el.classList.contains('visible')) fetchStatus();     // the station card shows the real dial too
+  el.classList.toggle('visible', bad);
+}
+function dismissDialWarn() {
+  const el = document.getElementById('dial-warn');
+  _dialDismissed = Number(el.dataset.id);
+  el.classList.remove('visible');
+}
+
 async function fetchNets() {
   let d;
   try { const r = await fetch(`${API}/api/nets/plans`); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
   _netsData = d;
+  showDialCheck(d.dial_check);
   if (tacShowing('qsy')) renderNets();
   // Ask about the first due item (one dialog at a time)
   if (_txPending || document.getElementById('tx-modal').classList.contains('visible')) return;
@@ -188,6 +205,8 @@ async function prepareNet(planId, action, due) {
 
 async function confirmNet() {
   document.getElementById('txm-send').disabled = true;
+  document.getElementById('txm-err').textContent = '';
+  document.getElementById('txm-meta').textContent = 'Changing, then reading the dial back…';
   try {
     const r = await fetch(`${API}/api/nets/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: _txPending.token }) });
@@ -195,6 +214,8 @@ async function confirmNet() {
     if (!r.ok) { document.getElementById('txm-err').textContent = (typeof j.detail === 'string' ? j.detail : 'Change failed') + ' Cancel and try again.'; return; }
     if (j.quiet_missed && j.quiet_missed.length) alert('Frequency changed, but quiet mode did not fully take: ' + j.quiet_missed.join('; ') + '. Check JS8Call, or use the Net log tab.');
     closeTxModal(false);
+    showDialCheck(j.dial_check);
+    [5000, 12000, 23000].forEach(ms => setTimeout(() => { fetchNets(); fetchTxLog(); }, ms));   // JS8Call's later polls show the real dial
     fetchQuiet(); fetchHb();
     document.getElementById('qsy-rig').textContent = _rigText(j.rig);
     if (j.rig && j.rig.dial_hz) _curDialHz = j.rig.dial_hz;

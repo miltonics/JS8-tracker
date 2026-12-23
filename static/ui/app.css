@@ -1208,6 +1208,10 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
   box-shadow: 0 -4px 20px rgba(0,0,0,0.8);
 }
 #replay-setup.visible { display: block; }
+#dial-warn { display: none; align-items: center; gap: 10px; padding: 6px 12px; background: var(--bg2); border: 1px solid var(--red); color: var(--red); font-size: var(--fs-md, 14px); }
+#dial-warn.visible { display: flex; }
+#dial-warn b { white-space: nowrap; }
+#dial-warn button { margin-left: auto; }
 #tx-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 3000; align-items: center; justify-content: center; }
 #tx-modal.visible { display: flex; }
 .tx-modal-box { background: var(--bg2); border: 1px solid var(--amber, #e0a030); padding: 14px 16px; min-width: 360px; max-width: 640px; box-shadow: 0 0 24px rgba(0,0,0,0.6); }
