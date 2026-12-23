@@ -227,7 +227,7 @@ Postal code centroids are from GeoNames (geonames.org), licensed CC BY 4.0.
 | Panel | Description |
 |---|---|
 | Stations (left) | All heard stations with grid, SNR, age, band badge |
-| Map (center) | Station dots, animated directional connection lines, fit-all button |
+| Map (center) | Station dots (stations in the same grid square share one dot with a count; click it for the list), animated directional connection lines, fit-all button |
 | Events (right) | Live decoded traffic; click a row to highlight stations on map |
 
 Panels can be shown/hidden using Row 2 toggle buttons. Drag the handles between panels to resize. Settings and panel layout persist across sessions.

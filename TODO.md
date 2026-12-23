@@ -79,7 +79,8 @@ From a check of JS8-Tactical upstream (2026-12-19, master after 1.2.0-alpha.8; c
 From a look at JS8-Tactical's layout, security and stability fixes (2026-12-23, master 73994684):
 
 - [x] 40. Only the tracker's own page may use the API (v0.9.33, localguard.py): the server sent CORS "*", so any web site open in the browser could fetch a transmit confirm token and redeem it (send on air), switch the rig or change JS8Call's settings. Now: no CORS headers; Host must be this machine (127.0.0.1, localhost, ::1, or JS8T_ALLOWED_HOSTS), no Host refused (stops DNS rebinding, as their e09c0154); POST/PUT/DELETE refused when Origin is another site or "null", or Sec-Fetch-Site is cross-site. The page calls its own origin, so localhost and 127.0.0.1 both work; curl and scripts on this machine are unaffected
-- [ ] 41. Map: stations in the same grid square share one dot with a count instead of hiding each other; callsigns only where they fit (the rest on zoom); contact lines between other stations off until asked for (their fb8e250d). For item 35, when it comes back: phone-width layout (their 5639312c) and the same Host check
+- [x] 41. Map: stations in the same grid square share one dot with a count (v0.9.34); clicking it lists them, newest first, and a name in the list opens that station. A dot in our own square sits just below the ★ pin
+- [ ] 42. Rest of the map idea in their fb8e250d: callsigns only where they fit (labels of neighbouring squares can still overlap); contact lines between other stations off until asked for. For item 35, when it comes back: phone-width layout (their 5639312c) and the same Host check
 
 ## Still to do on the air
 
