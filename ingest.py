@@ -228,6 +228,7 @@ def _handle_js8call_api_packet(data: dict) -> None:
                 core.STATUS["current_band"] = freq_to_band(params["DIAL"])
             if params.get("OFFSET") is not None:
                 core.STATUS["current_offset"] = params["OFFSET"]
+            core.STATUS["rig_read_dial"] = params.get("DIAL")      # 0: JS8Call has no dial (dialcheck.py)
             core.STATUS["rig_read_at"] = time.time()
 
     elif ptype == "MODE.SPEED":

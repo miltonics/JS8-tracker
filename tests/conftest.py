@@ -47,6 +47,7 @@ def db_rows(temp_db):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "real_tx_check: use the real JS8Call box/queue check before sends")
+    config.addinivalue_line("markers", "real_dial_check: use the real dial readback after a frequency change")
 
 
 @pytest.fixture(autouse=True)
@@ -59,3 +60,14 @@ def _clean_tx_check(request, monkeypatch):
     monkeypatch.setattr(core, "tx_check", lambda text, mode="send": {
         "mode": mode, "box": "", "box_read": True, "box_busy": False, "auto_reply": True,
         "waiting": [], "blocked": None, "warnings": []})
+
+
+@pytest.fixture(autouse=True)
+def _dial_arrives(request, monkeypatch):
+    """Most tests have no radio to read back: say it moved, without extra packets
+    to the fake JS8Call. tests/test_dialcheck.py uses the real thing."""
+    if request.node.get_closest_marker("real_dial_check"):
+        return
+    import dialcheck
+    monkeypatch.setattr(dialcheck, "start", lambda want, before, log_id: {
+        "id": log_id, "state": "ok", "want": want, "got": want, "text": ""})

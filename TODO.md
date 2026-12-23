@@ -73,7 +73,7 @@ From a check of JS8-Tactical upstream (2026-12-13, 1.2.0-alpha.8; changes since 
 
 From a check of JS8-Tactical upstream (2026-12-19, master after 1.2.0-alpha.8; changes since 2026-12-13):
 
-- [ ] 38. Check the radio moved after a QSY: after RIG.SET_FREQ (net switch, Return, by hand), read the dial back with RIG.GET_FREQ (once more after a short wait for a band change) and say so if it isn't where we asked, instead of logging "sent"; matters more now that nets run on a timer (item 37)
+- [x] 38. Check the radio moved after a QSY (v0.9.35, dialcheck.py): after every RIG.SET_FREQ (net switch, Return, by hand) the dial is read back with RIG.GET_FREQ, for up to 4 s and then every 2 s for 20 s, because JS8Call repeats the asked frequency until its own polls of the radio (Poll Interval) show the real one. If the radio isn't there, a red bar says where it is and the TX log says "error: dial reads ..." instead of "sent"; a slow radio that arrives late clears both. Tested against a simulated JS8Call only, not yet on a radio
 - [ ] 39. Screenshot mode, display only: a Settings switch that shows a made-up callsign for every station (same station, same alias, keyed on this machine) and hides grids, MGRS and lat/lon in the page and on the map; nothing sent, stored or exported changes (the digest export's "No callsigns" stays as it is)
 
 From a look at JS8-Tactical's layout, security and stability fixes (2026-12-23, master 73994684):

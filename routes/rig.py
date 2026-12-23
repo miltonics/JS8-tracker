@@ -14,6 +14,7 @@ import nets
 import netlog
 import quiet
 import autoquiet
+import dialcheck
 
 import core
 
@@ -72,7 +73,8 @@ def api_nets_plans() -> dict:
         session["plan_name"] = p["name"] if p else None
         session["prev_mhz"] = nets.fmt_mhz(session["prev_dial_hz"]) if session["prev_dial_hz"] else None
     return {"plans": [nets.plan_summary(p, now) for p in plans], "due": due, "session": session,
-            "rig": core.rig_state(), "link": core.js8call_link(), "speeds": list(nets.SPEEDS)}
+            "rig": core.rig_state(), "link": core.js8call_link(), "speeds": list(nets.SPEEDS),
+            "dial_check": dialcheck.status()}
 
 
 @router.post("/api/nets/plans")
@@ -275,7 +277,8 @@ def api_rig_recent_delete(dial_hz: int) -> dict:
 
 @router.post("/api/nets/apply")
 def api_nets_apply(body: NetApplyIn) -> dict:
-    """Redeem a confirm token: send RIG.SET_FREQ / MODE.SET_SPEED, record the session."""
+    """Redeem a confirm token: send RIG.SET_FREQ / MODE.SET_SPEED, record the
+    session, then read the dial back (dialcheck.py)."""
     now = datetime.now(timezone.utc)
     try:
         pending = core.tx_pending.take(body.token, now, kind="net")
@@ -303,8 +306,8 @@ def api_nets_apply(body: NetApplyIn) -> dict:
         cur = con.cursor()
         manual = pl["action"] == "manual"          # by hand: no net plan, no session
         plan = {"id": "manual", "name": "by hand"} if manual else _plan(cur, pl["plan_id"])
-        tx.log_tx(cur, now, f"{desc} ({plan['name']})", "qsy", f"net:{plan['id']}",
-                  "sent" if error is None else f"error: {error}")
+        log_id = tx.log_tx(cur, now, f"{desc} ({plan['name']})", "qsy", f"net:{plan['id']}",
+                           "sent" if error is None else f"error: {error}")
         quiet_missed = []
         if error is None and pl.get("quiet"):
             qerr, quiet_missed, _, _ = _apply_quiet(pl["quiet"], now, cur)
@@ -324,7 +327,8 @@ def api_nets_apply(body: NetApplyIn) -> dict:
     if error:
         raise HTTPException(status_code=502, detail=error)
     print(f"[js8-tracker] {desc} ({plan['name']})", flush=True)
-    return {"ok": True, "rig": core._read_rig(2.0), "quiet_missed": quiet_missed}
+    dial = dialcheck.start(pl["dial_hz"], rig_before.get("dial_hz"), log_id)
+    return {"ok": True, "rig": core._read_rig(2.0), "quiet_missed": quiet_missed, "dial_check": dial}
 
 
 @router.post("/api/nets/skip")
