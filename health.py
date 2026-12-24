@@ -204,6 +204,22 @@ def evaluate(s: dict, now: datetime) -> dict:
             out.append(_check("mesh", "Meshtastic board", "warn", "not connected",
                               m.get("detail") or "Check it is plugged in, or switch it off in Settings."))
 
+    # Online SDRs, only once they are switched on
+    m = s.get("sdr") or {}
+    if m.get("enabled"):
+        feeds = m.get("feeds") or []
+        bad = [f for f in feeds if f["state"] == "waiting" or f.get("detail")]
+        if m.get("detail"):
+            out.append(_check("sdr", "Online SDRs", "warn", "not running", m["detail"]))
+        elif bad:
+            out.append(_check("sdr", "Online SDRs", "warn", f"{len(feeds) - len(bad)} of {len(feeds)} streams listening",
+                              f"{bad[0]['sdr']}: {bad[0]['detail']}"))
+        elif m.get("skipped"):
+            out.append(_check("sdr", "Online SDRs", "warn", f"decoding falls behind ({m['skipped']} slots skipped)",
+                              "Use fewer SDRs, frequencies or speeds."))
+        else:
+            out.append(_check("sdr", "Online SDRs", "ok", f"{len(feeds)} streams"))
+
     # Modes worth knowing about
     if s.get("quiet"):
         out.append(_check("quiet", "Quiet mode", "info", f"on since {s['quiet']['since'][11:16]}Z: auto reply and HB networking off",

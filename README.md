@@ -56,6 +56,7 @@ A local situational awareness tool for JS8Call. Listens to the JS8Call decode st
   - Mail (Tactical > Mail): JS8Call's own inbox, read-only: For me (to you, or your groups), Holding (left with you for others, waiting or delivered), Posted (yours, with who picked up group posts); stations heard holding messages for you, with Ask for it (QUERY MSG n); QUERY MSGS to any station or group; Post for pickup (INBOX.STORE_MESSAGE), also from the Send tab; every send or post confirmed
   - Relay finder: for any station, which stations have been heard with both of you on the same band, ranked, with the JS8 relay address (R>X)
   - Meshtastic in (v0.9.36, Settings > Meshtastic in, off by default): stations and texts heard by a Meshtastic board on USB, as pink hexagons on the map (⬡ button, on/off) and in Traffic > Mesh. Receive only; see "Meshtastic board" below
+  - Online SDRs in (v0.9.37, Settings > Online SDRs, off by default): JS8 decoded from KiwiSDR receivers over the internet, on several frequencies at once, with or without a radio. Purple rings on the map (◎ button, on/off) and Traffic > SDR, next to what your own radio heard, and which SDRs heard you. Receive only, see "Online SDRs" below
   - Tactical digest export: copy to clipboard or save as .txt, reports only or the full log, with an option to replace callsigns with STN-n aliases
 
 ---
@@ -149,6 +150,29 @@ To stop: `Ctrl+C`
 3. Open http://127.0.0.1:5000
 
 The database keeps history between sessions and prunes automatically.
+
+---
+
+## Online SDRs (optional, receive only)
+
+Other people's KiwiSDR receivers, heard over the internet and decoded on this computer. It works without a radio and without JS8Call running. With a radio, it shows side by side what you and the SDRs hear, and whether an SDR hears you.
+
+1. Once per computer, in the js8-tracker folder: `./install.sh --sdr` (about 11 MB; may ask for your password for system libraries). Then restart the tracker.
+2. In ⚙ Settings > **Online SDRs**, tick the SDRs to listen to, check the frequencies (7.078, 7.107 and 7.115 to begin with), press **Save SDRs**, and switch it on.
+3. Traffic > SDR shows whether each stream is listening. The first decodes can take a minute or two.
+
+To use another receiver, find a KiwiSDR on [this map](https://rx-tx.info/map-sdr-points) and copy its address from the browser. WebSDR and OpenWebRX receivers don't work here.
+
+Good to know:
+
+- **These are hobbyists' receivers with few listener slots.** Three frequencies take two slots on each SDR (7.107 and 7.115 share one). Listening stops by itself after 3 hours; ask the owner before you set that to "never". A busy SDR is tried again after 15 seconds, then ever more slowly.
+- **Some SDRs allow one connection per person or limit daily time.** Traffic > SDR says so when they refuse.
+- **Data use:** about 350 MB an hour for each SDR on three frequencies.
+- The SDR's owner sees your internet address and the name in "Shown to the SDR as".
+- What SDRs hear stays apart: it is not in Stations, Events, relays, coverage or Watch, and does not go to ATAK. It is kept 7 days, and not drawn during Replay.
+- Newer JS8Call versions have no separate decoder, so `--sdr` takes the one from Ubuntu's js8call 2.2.0 package.
+
+To try it without the internet: `venv/bin/python tests/fake_kiwi.py 8073` is a pretend KiwiSDR with made-up stations, at `127.0.0.1:8073`.
 
 ---
 

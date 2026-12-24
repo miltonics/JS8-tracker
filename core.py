@@ -28,6 +28,7 @@ from db import grid_source_beats
 from models import CONF_HIGH, CONF_LOW, CONF_MED, ParsedEvent, utc_now
 import cot
 import mesh
+import sdr
 import tx
 import nets
 import coverage
@@ -47,7 +48,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.36"
+BUILD_TAG = "js8-tracker-0.9.37"
 
 
 # JS8Call UDP JSON API (port 2239) — richer data, no fragmentation, includes grids
@@ -525,6 +526,9 @@ cot_bridge = cot.CotBridge(COT_CONFIG_PATH)
 
 # Meshtastic board on USB, receive only (mesh.py)
 mesh_link = mesh.MeshLink(HERE / "mesh_config.json")
+
+# JS8 heard by online SDRs, receive only (sdr.py)
+sdr_link = sdr.SdrLink(HERE / "sdr_config.json", on_station=enqueue_lookup)
 
 
 def _cot_points(now: datetime) -> list:

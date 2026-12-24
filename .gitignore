@@ -21,6 +21,8 @@ station_config.json
 *.db.bak-*
 cot_config.json
 mesh_config.json
+sdr_config.json
+sdr_tools/
 tile_cache/
 backups/
 voacap_cache/

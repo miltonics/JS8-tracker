@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.36">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.37">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -319,6 +319,45 @@
     <div class="settings-row">
       <span class="settings-label" id="mesh-msg" style="font-size:var(--fs-sm);color:var(--text-mute);">Off</span>
     </div>
+    <div class="settings-row" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
+      <span class="settings-label" title="JS8 heard by other people's KiwiSDR receivers over the internet. Receive only, works without a radio, and stays apart from what your own radio hears.">Online SDRs</span>
+      <div class="settings-control">
+        <input type="checkbox" id="sdr-enabled" onchange="saveSdr()">
+      </div>
+    </div>
+    <div class="settings-row">
+      <span class="settings-label" title="Dial frequencies in MHz, up to 4. Frequencies up to 8.6 kHz apart share one listener slot.">Frequencies</span>
+      <div class="settings-control"><input class="settings-input" id="sdr-dials" style="width:160px;" placeholder="7.078, 7.107, 7.115"></div>
+    </div>
+    <div id="sdr-rows"></div>
+    <div class="settings-row">
+      <span class="settings-label" title="Each speed is one more decode per frequency">Speeds</span>
+      <div class="settings-control sdr-speeds">
+        <label><input type="checkbox" data-sdrspeed="slow"> Slow</label>
+        <label><input type="checkbox" data-sdrspeed="normal"> Normal</label>
+        <label><input type="checkbox" data-sdrspeed="fast"> Fast</label>
+        <label><input type="checkbox" data-sdrspeed="turbo"> Turbo</label>
+      </div>
+    </div>
+    <div class="settings-row">
+      <span class="settings-label" title="These receivers belong to hobbyists and have few listener slots. Ask the owner before listening all day.">Stop after</span>
+      <div class="settings-control">
+        <select id="sdr-hours" class="settings-input">
+          <option value="1">1 hour</option><option value="3">3 hours</option><option value="8">8 hours</option><option value="0">never</option>
+        </select>
+      </div>
+    </div>
+    <div class="settings-row">
+      <span class="settings-label" title="The name the SDR's owner and other listeners see. Your callsign is good manners, but it is public there.">Shown to the SDR as</span>
+      <div class="settings-control"><input class="settings-input" id="sdr-ident" maxlength="30" style="width:130px;"></div>
+    </div>
+    <div class="settings-row">
+      <span class="tac-meta" id="sdr-slots"></span>
+      <div class="settings-control"><button class="settings-input" onclick="saveSdr()" style="cursor:pointer;">Save SDRs</button></div>
+    </div>
+    <div class="settings-row">
+      <span class="settings-label" id="sdr-msg" style="font-size:var(--fs-sm);color:var(--text-mute);">Off</span>
+    </div>
 
   </div>
 </div>
@@ -460,6 +499,7 @@
       <div class="tac-tab" data-group="traffic" data-tactab="statrep" onclick="switchTacTab('statrep')" title="CommStat StatReps, alerts and acks heard on the air (receive only)">StatRep</div>
       <div class="tac-tab" data-group="traffic" data-tactab="held"    onclick="switchTacTab('held')" title="Messages stations are holding for others (store and forward)">Held</div>
       <div class="tac-tab" data-group="traffic" data-tactab="mesh"    onclick="switchTacTab('mesh')" title="Meshtastic texts and stations from a board on USB (receive only)">Mesh <span class="tac-badge hidden" id="mesh-badge">0</span></div>
+      <div class="tac-tab" data-group="traffic" data-tactab="sdr"     onclick="switchTacTab('sdr')" title="JS8 heard by online SDRs, next to what your radio hears (receive only)">SDR</div>
       <span class="tac-tabs-tools"><button class="tac-btn" onclick="fetchTactical(true)" title="Refresh">↻</button><span class="tac-close" onclick="togglePanel('traffic')" title="Close Traffic">✕</span></span>
     </div>
     <div class="tac-view" id="tac-view-digest">
@@ -529,6 +569,17 @@
         <div id="mesh-messages"></div>
         <div class="mesh-head">Stations</div>
         <div id="mesh-nodes"></div>
+      </div>
+    </div>
+    <div class="tac-view" id="tac-view-sdr">
+      <div class="tac-toolbar"><span class="tac-meta" id="sdr-state">…</span></div>
+      <div style="flex:1;overflow:auto;">
+        <div id="sdr-feeds"></div>
+        <div id="sdr-me"></div>
+        <div class="mesh-head">Stations</div>
+        <div id="sdr-stations"></div>
+        <div class="mesh-head">Messages</div>
+        <div id="sdr-messages"></div>
       </div>
     </div>
     <div class="tac-view" id="tac-view-held">
@@ -809,17 +860,18 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.36"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.36"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.36"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.36"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.36"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.36"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.36"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.36"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.36"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.36"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.36"></script>
-<script src="/static/ui/js/12-mesh.js?v=0.9.36"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.37"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.37"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.37"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.37"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.37"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.37"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.37"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.37"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.37"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.37"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.37"></script>
+<script src="/static/ui/js/12-mesh.js?v=0.9.37"></script>
+<script src="/static/ui/js/13-sdr.js?v=0.9.37"></script>
 </body>
 </html>

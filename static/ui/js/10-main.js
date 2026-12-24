@@ -212,6 +212,7 @@ function fitAllStations() {
     }
   });
   if (_showMesh) meshPlaced().forEach(n => points.push([n.lat, n.lon]));
+  if (_showSdr) sdrPlaced().forEach(x => points.push(x.ll));
   if (points.length === 0) return;
   if (points.length === 1) { map.setView(points[0], 8); return; }
   map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 10 });

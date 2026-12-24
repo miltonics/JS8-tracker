@@ -131,6 +131,7 @@ async function fetchTactical(forceAll = false) {
     await fetchTacTeam();
     if (forceAll || tacShowing('held'))    await fetchTacHeld();
     if (forceAll)                          await fetchMesh();
+    if (forceAll)                          await fetchSdr();
     if (forceAll || tacShowing('prop'))    await fetchProp();
     if (forceAll || tacShowing('send'))    await loadTxTab();
     if (forceAll || tacShowing('qsy'))     await fetchNets();

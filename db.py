@@ -37,6 +37,7 @@ import netlog
 import quiet
 import autoquiet
 import mesh
+import sdr
 from parsing import canonical_call
 from tactical_parser import extract_tactical
 
@@ -314,6 +315,7 @@ def init_db() -> None:
         quiet.init_schema(cur)
         autoquiet.init_schema(cur)
         mesh.init_schema(cur)
+        sdr.init_schema(cur)
 
         con.commit()
     finally:
@@ -384,6 +386,7 @@ def prune_db() -> int:
         spaceweather.prune(cur)
         watch.prune(cur, now)
         total_deleted += mesh.prune(cur, now)
+        total_deleted += sdr.prune(cur, now)
 
         # Cascade: remove grids for stations that no longer exist
         cur.execute(
