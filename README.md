@@ -158,16 +158,16 @@ The database keeps history between sessions and prunes automatically.
 Other people's KiwiSDR receivers, heard over the internet and decoded on this computer. It works without a radio and without JS8Call running. With a radio, it shows side by side what you and the SDRs hear, and whether an SDR hears you.
 
 1. Once per computer, in the js8-tracker folder: `./install.sh --sdr` (about 11 MB; may ask for your password for system libraries). Then restart the tracker.
-2. In ⚙ Settings > **Online SDRs**, tick the SDRs to listen to, check the frequencies (7.078, 7.107 and 7.115 to begin with), press **Save SDRs**, and switch it on.
+2. In ⚙ Settings > **Online SDRs**, press **Suggested SDRs** or fill in your own, tick the ones to listen to, check the frequencies (7.078, 7.107 and 7.115 to begin with), press **Save SDRs**, and switch it on.
 3. Traffic > SDR shows whether each stream is listening. The first decodes can take a minute or two.
 
 To use another receiver, find a KiwiSDR on [this map](https://rx-tx.info/map-sdr-points) and copy its address from the browser. WebSDR and OpenWebRX receivers don't work here.
 
 Good to know:
 
-- **These are hobbyists' receivers with few listener slots.** Three frequencies take two slots on each SDR (7.107 and 7.115 share one). Listening stops by itself after 3 hours; ask the owner before you set that to "never". A busy SDR is tried again after 15 seconds, then ever more slowly.
-- **Some SDRs allow one connection per person or limit daily time.** Traffic > SDR says so when they refuse.
-- **Data use:** about 350 MB an hour for each SDR on three frequencies.
+- **These are hobbyists' receivers with few listener slots.** Three frequencies take two slots (7.107 and 7.115 share one), and many owners allow one connection per person. So each SDR can have its own frequencies: 7.078 on one, 7.107 and 7.115 on another nearby. Listening stops by itself after 3 hours; ask the owner before you set that to "never". A busy SDR is tried again after 15 seconds, then ever more slowly.
+- **The owner's limits are respected.** One connection per person, daily minutes or minutes unattended: Traffic > SDR says which, and that stream stays off until you save the settings or switch it on again.
+- **Data use:** about 175 MB an hour for each stream (350 MB for an SDR on all three frequencies).
 - The SDR's owner sees your internet address and the name in "Shown to the SDR as".
 - What SDRs hear stays apart: it is not in Stations, Events, relays, coverage or Watch, and does not go to ATAK. It is kept 7 days, and not drawn during Replay.
 - Newer JS8Call versions have no separate decoder, so `--sdr` takes the one from Ubuntu's js8call 2.2.0 package.

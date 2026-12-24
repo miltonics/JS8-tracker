@@ -1743,6 +1743,9 @@ table.prop-table td.now { background: var(--bg2); }
 .sdr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 0; }
 .sdr-row .sdr-name { flex: 1; min-width: 0; }
 .sdr-row .sdr-grid { width: 64px; }
-.sdr-row .sdr-addr { width: 100%; margin-left: 20px; }
+.sdr-row .sdr-addr { flex: 1; min-width: 0; margin-left: 20px; }
+.sdr-row .sdr-own { width: 88px; }
+.sdr-row::before { content: ""; order: 1; width: 100%; }
+.sdr-row .sdr-addr, .sdr-row .sdr-own { order: 2; }
 .sdr-speeds { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: var(--fs-sm); }
 .sdr-speeds label { display: flex; align-items: center; gap: 3px; cursor: pointer; }

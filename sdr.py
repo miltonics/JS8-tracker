@@ -12,7 +12,9 @@ the CoT output or anything that transmits.
 These receivers belong to hobbyists and have a handful of listener slots each:
   - frequencies up to 8.6 kHz apart share one slot (7.107 and 7.115 do),
   - listening stops by itself after stop_after_h hours,
-  - a busy or refusing SDR is asked again after ever longer waits.
+  - a busy SDR is asked again after ever longer waits,
+  - an owner's limit (one connection per person, daily time, unattended time) is
+    final: that stream stops until someone switches it on again.
 
 Off until switched on in Settings. The tools come from ./install.sh --sdr.
 """
@@ -51,7 +53,7 @@ AUDIO_LOW, AUDIO_HIGH = 100, 3100    # Hz above the dial that JS8 stations use
 IQ_HALF = 5900                       # an IQ stream reaches this far either side of its centre
 GROUP_SPREAD = 2 * IQ_HALF - (AUDIO_HIGH - AUDIO_LOW) - 200    # dials this close share a stream
 SPEEDS = {"normal": ("A", 15), "fast": ("B", 10), "turbo": ("C", 6), "slow": ("E", 30)}
-MAX_SDRS, MAX_DIALS = 4, 4
+MAX_SDRS, MAX_DIALS = 6, 4
 RETRY_SECONDS = (15, 60, 120, 300, 600)      # waits between attempts; the last one repeats
 GAP_SECONDS = 3                      # silence longer than this: start counting samples afresh
 KEEP_DAYS = 7
@@ -63,12 +65,27 @@ DEFAULT_CONFIG = {
     "speeds": ["normal", "fast", "slow"],
     "ident": "js8-tracker",
     "stop_after_h": 3,
-    "sdrs": [
-        {"name": "Michigan", "address": "misdr.proxy.kiwisdr.com:8073", "grid": "EN82dh", "on": True},
-        {"name": "East coast", "address": "kiwisdr.n2yo.net:8073", "grid": "FM18gv", "on": False},
-        {"name": "West coast", "address": "kphsdr.com:8073", "grid": "CM88mc", "on": False},
-    ],
+    "sdrs": [],
 }
+
+# Two receivers per coast, one group of frequencies each: many owners allow one
+# connection per person. dials: [] means all of the frequencies above.
+SUGGESTED = [
+    {"name": "Michigan", "address": "misdr.proxy.kiwisdr.com:8073", "grid": "EN82dh", "dials": [], "on": True},
+    {"name": "East 1 NA5B", "address": "na5b.com:8073", "grid": "FM18js", "dials": [7078000], "on": True},
+    {"name": "East 2 K1RA", "address": "kiwisdr.k1ra.us:8073", "grid": "FM18cr", "dials": [7107000, 7115000], "on": True},
+    {"name": "West 1 KPH", "address": "kphsdr.com:8073", "grid": "CM88mc", "dials": [7078000], "on": True},
+    {"name": "West 2 KFS", "address": "69.27.184.58:8073", "grid": "CM87tj", "dials": [7107000, 7115000], "on": True},
+]
+DEFAULT_CONFIG["sdrs"] = [{**s, "on": i == 0} for i, s in enumerate(SUGGESTED)]
+# More to choose from in Settings, from https://rx-tx.info/map-sdr-points
+KNOWN = [
+    ("N2YO Virginia", "kiwisdr.n2yo.net:8073", "FM18gv"), ("W7PUA Oregon", "w7pua-2.ddns.net:8073", "CN84jq"),
+    ("KFS SE California", "69.27.184.58:8076", ""), ("KB6C California", "kb6c.proxy.kiwisdr.com:8073", ""),
+    ("K3FEF Pennsylvania", "kiwisdr.k3fef.com:8073", ""), ("W3HFU Maryland", "sdr.hfunderground.com:8073", ""),
+    ("K2ZN New York", "k2zn.ddns.net:8073", ""), ("KU4BY North Carolina", "kiwisdr.ku4by.com:8073", ""),
+    ("ND8D Ohio", "nd8d.proxy.kiwisdr.com:8073", ""), ("K9MQ Indiana", "sdr.k9mq.com:8073", ""),
+]
 
 
 def missing_tools() -> Optional[str]:
@@ -90,15 +107,21 @@ def parse_address(text: str) -> str:
     return f"{m[2].lower()}:{port}"
 
 
+def check_dials(values) -> list[int]:
+    dials = sorted({int(d) for d in values})
+    if len(dials) > MAX_DIALS:
+        raise ValueError(f"up to {MAX_DIALS} frequencies")
+    if any(not 100_000 <= d <= 29_990_000 for d in dials):
+        raise ValueError("frequencies are dial frequencies between 0.1 and 29.99 MHz, for example 7.078")
+    return dials
+
+
 def validate_config(cfg: dict) -> dict:
     out = {**DEFAULT_CONFIG, **{k: v for k, v in cfg.items() if k in DEFAULT_CONFIG}}
     out["enabled"] = bool(out["enabled"])
-    dials = sorted({int(d) for d in out["dials"]})
-    if not 1 <= len(dials) <= MAX_DIALS:
+    out["dials"] = check_dials(out["dials"])
+    if not out["dials"]:
         raise ValueError(f"give 1 to {MAX_DIALS} frequencies")
-    if any(not 100_000 <= d <= 29_990_000 for d in dials):
-        raise ValueError("frequencies are dial frequencies between 0.1 and 29.99 MHz, for example 7.078")
-    out["dials"] = dials
     out["speeds"] = [s for s in SPEEDS if s in out["speeds"]]
     if not out["speeds"]:
         raise ValueError("choose at least one speed")
@@ -116,7 +139,7 @@ def validate_config(cfg: dict) -> dict:
             raise ValueError(f"'{grid[:12]}' is not a grid square (example: EN82)")
         name = " ".join(str(s.get("name") or "").split())[:24] or address.split(":")[0][:24]
         sdrs.append({"name": name, "address": address, "grid": grid[:4].upper() + grid[4:].lower(),
-                     "on": bool(s.get("on", True))})
+                     "dials": check_dials(s.get("dials") or []), "on": bool(s.get("on", True))})
     if len(sdrs) > MAX_SDRS:
         raise ValueError(f"up to {MAX_SDRS} SDRs")
     if len({s["address"] for s in sdrs}) < len(sdrs) or len({s["name"].lower() for s in sdrs}) < len(sdrs):
@@ -316,22 +339,39 @@ def _die_with_us() -> None:
         _libc.prctl(1, 15)
 
 
-def explain(log: list[str]) -> str:
-    """Why kiwirecorder stopped, for someone who isn't reading its log."""
-    text = "\n".join(log)
+KEEP_FROM_LOG = ("ip_limit", "inactivity_timeout", "too_busy", "badp", "(SND) down")
+REASON_RE = re.compile(r"recv MSG \(SND\) (ip_limit|inactivity_timeout|too_busy|badp|down)(?:: (\d+))?")
+
+
+def explain(log: list[str], heard: float = 0.0) -> tuple[str, bool]:
+    """Why kiwirecorder stopped, for someone who isn't reading its log, and whether
+    that is the owner's limit (then we don't come back by ourselves)."""
+    text = "".join(log)
+    said = {m[1]: m[2] for m in REASON_RE.finditer(text) if not (m[1] == "badp" and m[2] == "0")}
+    if "ip_limit" in said:
+        return f"The owner allows {said['ip_limit'] or 'limited'} minutes per person a day, and they are used up.", True
+    if "inactivity_timeout" in said:
+        return f"The owner limits unattended listening to {said['inactivity_timeout'] or 'some'} minutes.", True
+    if said.get("badp") == "5":
+        return ("This SDR allows one connection per person. In Settings, give it fewer frequencies "
+                "and another SDR nearby the rest."), True
+    if "too_busy" in said:
+        if heard > 3:                        # let in, then sent away once it saw we are not a browser
+            return "The owner limits listening by programs, and that share is full or zero. Try another SDR.", False
+        return "All listener slots are taken. Trying again later.", False
+    if "badp" in said:
+        return "This SDR wants a password, or all its open slots are taken.", False
+    if "down" in said:
+        return "The SDR says it is down.", False
     for sign, meaning in (
-        ("No multiple connections", "This SDR allows one connection per person, and needs one for each group of frequencies."),
-        ("Too busy", "All listener slots are taken. Trying again later."),
-        ("Bad password", "This SDR wants a password, or all its open slots are taken."),
-        ("server is down", "The SDR says it is down."),
         ("Failed to connect", "No answer. Check the address and your internet connection."),
-        ("server closed", "The SDR ended the connection; it may have a daily time limit."),
+        ("server closed", f"The SDR hung up after {round(heard)} s without saying why. If it keeps doing that, try another."),
         ("numpy", "A Python package is missing: run ./install.sh --sdr again."),
     ):
         if sign in text:
-            return meaning
+            return meaning, False
     last = next((ln.strip() for ln in reversed(log) if ln.strip()), "it stopped")
-    return f"kiwirecorder: {last}"[:200]
+    return f"kiwirecorder: {last}"[:200], False
 
 
 class Feed(threading.Thread):
@@ -342,7 +382,7 @@ class Feed(threading.Thread):
         self.link, self.sdr, self.dials, self.config, self.delay = link, sdr, dials, config, delay
         self.stop = threading.Event()
         self.proc: Optional[subprocess.Popen] = None
-        self.state, self.detail = "connecting", None      # connecting, listening, waiting
+        self.state, self.detail = "connecting", None      # connecting, listening, waiting, stopped
         self.frames = 0
         self.last_frame_at: Optional[str] = None
         self.lag = 0.7
@@ -370,8 +410,8 @@ class Feed(threading.Thread):
         host, port = self.sdr["address"].rsplit(":", 1)
         return [sys.executable, str(KIWIRECORDER), "-s", host, "-p", port, "-u", self.config["ident"],
                 "-f", f"{centre_of(self.dials) / 1000:.3f}", "-m", "iq", "-L", str(-IQ_HALF), "-H", str(IQ_HALF),
-                "--nc", "--nc-wav", "--log", "info", "--connect-retries", "1", "--busy-retries", "2",
-                "--busy-timeout", "5", "--socket-timeout", "20"]
+                "--nc", "--nc-wav", "--log", "debug", "--connect-retries", "1", "--busy-retries", "1",
+                "--socket-timeout", "20"]
 
     def run(self) -> None:
         self.stop.wait(self.delay)           # don't knock on one SDR twice in the same second
@@ -380,9 +420,12 @@ class Feed(threading.Thread):
             self.state, self.detail = "connecting", None
             log: list[str] = []
             heard = 0.0
+            final = False
             try:
                 heard = self._listen(log)
-                problem = explain(log)
+                problem, final = explain(log, heard)
+                if "one connection" in problem and not self.link.has_other(self):
+                    final = False            # our own last connection, not yet hung up over there
             except Exception as exc:
                 problem = f"{type(exc).__name__}: {exc}"[:200]
             if self.stop.is_set():
@@ -390,6 +433,9 @@ class Feed(threading.Thread):
             if heard > 600:
                 tries = 0
             print(f"[js8-tracker] sdr: {self.sdr['name']} {self.dials[0] / 1e6:.3f}: {problem}", flush=True)
+            if final:
+                self.state, self.detail = "stopped", problem
+                return
             self.state, self.detail = "waiting", problem
             self.stop.wait(RETRY_SECONDS[min(tries, len(RETRY_SECONDS) - 1)])
             tries += 1
@@ -397,6 +443,9 @@ class Feed(threading.Thread):
     def _watch_log(self, proc: subprocess.Popen, log: list[str]) -> None:
         for raw in proc.stderr:
             line = raw.decode("utf-8", "replace")
+            if not any(x in line for x in KEEP_FROM_LOG):
+                if "DEBUG" in line or "recv MSG" in line or "send SET" in line:
+                    continue
             log.append(line)
             del log[:-40]
             if "server closed" in line:      # kiwirecorder would be back in 5 s, for ever; our waits are longer
@@ -496,9 +545,15 @@ class SdrLink:
         d = list(self.decode_seconds)
         return {**self.config, "detail": self.detail, "tools_missing": missing_tools(),
                 "stops_at": datetime.fromtimestamp(self.stops_at, timezone.utc).isoformat() if self.stops_at else None,
-                "slots_each": len(group_dials(self.config["dials"])), "skipped": self.skipped,
+                "suggested": SUGGESTED,
+                "known": [{"name": n, "address": a, "grid": g} for n, a, g in KNOWN], "skipped": self.skipped,
                 "decode_seconds": round(sum(d) / len(d), 2) if d else None,
                 "feeds": [f.status() for f in list(self.feeds)]}
+
+    def has_other(self, feed: Feed) -> bool:
+        """Is another of our streams using the same SDR?"""
+        return any(f is not feed and f.sdr["address"] == feed.sdr["address"] and f.state in ("connecting", "listening")
+                   for f in list(self.feeds))
 
     # -- decoding --
 
@@ -580,7 +635,7 @@ class SdrLink:
         self.stops_at = time.time() + cfg["stop_after_h"] * 3600 if cfg["stop_after_h"] else None
         self.skipped = 0
         self.feeds = [Feed(self, s, dials, cfg, 3.0 * i)
-                      for s in cfg["sdrs"] if s["on"] for i, dials in enumerate(group_dials(cfg["dials"]))]
+                      for s in cfg["sdrs"] if s["on"] for i, dials in enumerate(group_dials(s["dials"] or cfg["dials"]))]
         for f in self.feeds:
             f.start()
 

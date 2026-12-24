@@ -208,7 +208,7 @@ def evaluate(s: dict, now: datetime) -> dict:
     m = s.get("sdr") or {}
     if m.get("enabled"):
         feeds = m.get("feeds") or []
-        bad = [f for f in feeds if f["state"] == "waiting" or f.get("detail")]
+        bad = [f for f in feeds if f["state"] in ("waiting", "stopped") or f.get("detail")]
         if m.get("detail"):
             out.append(_check("sdr", "Online SDRs", "warn", "not running", m["detail"]))
         elif bad:

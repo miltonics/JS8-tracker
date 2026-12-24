@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.37">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.38">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -329,6 +329,7 @@
       <span class="settings-label" title="Dial frequencies in MHz, up to 4. Frequencies up to 8.6 kHz apart share one listener slot.">Frequencies</span>
       <div class="settings-control"><input class="settings-input" id="sdr-dials" style="width:160px;" placeholder="7.078, 7.107, 7.115"></div>
     </div>
+    <datalist id="sdr-known"></datalist>
     <div id="sdr-rows"></div>
     <div class="settings-row">
       <span class="settings-label" title="Each speed is one more decode per frequency">Speeds</span>
@@ -352,7 +353,7 @@
       <div class="settings-control"><input class="settings-input" id="sdr-ident" maxlength="30" style="width:130px;"></div>
     </div>
     <div class="settings-row">
-      <span class="tac-meta" id="sdr-slots"></span>
+      <button class="settings-input" onclick="useSuggestedSdrs()" style="cursor:pointer;" title="Michigan, and two receivers per coast that share the frequencies">Suggested SDRs</button>
       <div class="settings-control"><button class="settings-input" onclick="saveSdr()" style="cursor:pointer;">Save SDRs</button></div>
     </div>
     <div class="settings-row">
@@ -860,18 +861,18 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.37"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.37"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.37"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.37"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.37"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.37"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.37"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.37"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.37"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.37"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.37"></script>
-<script src="/static/ui/js/12-mesh.js?v=0.9.37"></script>
-<script src="/static/ui/js/13-sdr.js?v=0.9.37"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.38"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.38"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.38"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.38"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.38"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.38"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.38"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.38"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.38"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.38"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.38"></script>
+<script src="/static/ui/js/12-mesh.js?v=0.9.38"></script>
+<script src="/static/ui/js/13-sdr.js?v=0.9.38"></script>
 </body>
 </html>

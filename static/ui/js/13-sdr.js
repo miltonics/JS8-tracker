@@ -6,7 +6,7 @@
 const SDR_COLOR = '#b9a2ff';
 const SDR_SHOW_KEY = 'js8t_map_sdr';
 const POLL_SDR_MS = 8000;
-const SDR_ROWS = 4;
+const SDR_ROWS = 6;
 let _sdr = null;                     // last /api/sdr answer
 let _showSdr = localStorage.getItem(SDR_SHOW_KEY) !== '0';
 let _sdrBtn = null;
@@ -113,7 +113,7 @@ function _sdrFeedText(f) {
     if (f.detail) return `${where}: ${f.detail}`;
     return `${where}: listening, ${f.frames ? `${f.frames} frame${f.frames === 1 ? '' : 's'}, last ${fmtAge(f.last_frame_at)}` : 'nothing decoded yet'}`;
   }
-  return `${where}: ${f.state === 'waiting' ? f.detail : 'connecting…'}`;
+  return `${where}: ${f.state !== 'connecting' ? f.detail : 'connecting…'}`;
 }
 
 function _sdrSummary(st) {
@@ -143,7 +143,7 @@ function renderSdrTab() {
   const st = _sdr.status;
   document.getElementById('sdr-state').textContent = _sdrSummary(st);
   document.getElementById('sdr-feeds').innerHTML = st.feeds.map(f =>
-    `<div class="sdr-feed" style="${f.state === 'waiting' || f.detail ? 'color:var(--amber)' : ''}">${escHtml(_sdrFeedText(f))}</div>`).join('');
+    `<div class="sdr-feed" style="${f.state === 'waiting' || f.state === 'stopped' || f.detail ? 'color:var(--amber)' : ''}">${escHtml(_sdrFeedText(f))}</div>`).join('');
   document.getElementById('sdr-me').innerHTML = _sdr.me.length
     ? `<div class="mesh-head">Heard you</div><table class="sdr-tbl">${_sdrHeardRows({ heard: _sdr.me })}</table>` : '';
   const sdrs = [...new Set(_sdr.stations.flatMap(s => s.heard.map(h => h.sdr)))].sort();
@@ -189,7 +189,6 @@ function _sdrSettingsMsg(err) {
   msg.style.color = st.enabled && listening ? 'var(--green)' : st.enabled || st.tools_missing || st.detail ? 'var(--amber)' : 'var(--text-mute)';
   msg.textContent = `${_sdrSummary(st)}${st.enabled && !listening && st.feeds[0] ? '. ' + _sdrFeedText(st.feeds[0]) : ''}`;
   document.getElementById('sdr-enabled').checked = st.enabled;
-  document.getElementById('sdr-slots').textContent = `${st.slots_each} listener slot${st.slots_each === 1 ? '' : 's'} on each SDR`;
 }
 
 async function loadSdrSettings() {
@@ -200,28 +199,57 @@ async function loadSdrSettings() {
   document.getElementById('sdr-hours').value = String(st.stop_after_h);
   document.getElementById('sdr-ident').value = st.ident;
   document.querySelectorAll('[data-sdrspeed]').forEach(b => { b.checked = st.speeds.includes(b.dataset.sdrspeed); });
+  document.getElementById('sdr-known').innerHTML = [...st.suggested, ...st.known].map(k =>
+    `<option value="${escHtml(k.address)}">${escHtml(k.name)}</option>`).join('');
+  _sdrFillRows(st.sdrs);
+}
+
+function _sdrFillRows(sdrs) {
   document.getElementById('sdr-rows').innerHTML = Array.from({ length: SDR_ROWS }, (_, i) => {
-    const r = st.sdrs[i] || { name: '', address: '', grid: '', on: false };
+    const r = sdrs[i] || { name: '', address: '', grid: '', dials: [], on: false };
     return `<div class="sdr-row"><input type="checkbox" class="sdr-on" ${r.on ? 'checked' : ''} title="Listen to this SDR">
       <input class="settings-input sdr-name" value="${escHtml(r.name)}" placeholder="Name" maxlength="24">
       <input class="settings-input sdr-grid" value="${escHtml(r.grid)}" placeholder="Grid" maxlength="6" title="Where the SDR is, for the map (optional)">
-      <input class="settings-input sdr-addr" value="${escHtml(r.address)}" placeholder="http://…:8073" title="A KiwiSDR's address, as copied from the browser"></div>`;
+      <input class="settings-input sdr-addr" value="${escHtml(r.address)}" list="sdr-known" onchange="_sdrPicked(this)" placeholder="http://…:8073" title="A KiwiSDR's address, as copied from the browser, or pick one from the list">
+      <input class="settings-input sdr-own" value="${escHtml(r.dials.map(sdrMHz).join(', '))}" placeholder="all" title="Only these frequencies on this SDR. Empty: all of the above."></div>`;
   }).join('');
 }
 
+// An address picked from the list brings its name and grid along
+function _sdrPicked(el) {
+  const k = [..._sdr.status.suggested, ..._sdr.status.known].find(x => x.address === el.value);
+  if (!k) return;
+  const row = el.closest('.sdr-row');
+  row.querySelector('.sdr-name').value = k.name;
+  row.querySelector('.sdr-grid').value = k.grid;
+  row.querySelector('.sdr-on').checked = true;
+}
+
+function useSuggestedSdrs() {
+  _sdrFillRows(_sdr.status.suggested);
+  const msg = document.getElementById('sdr-msg');
+  msg.style.color = 'var(--amber)';
+  msg.textContent = 'Filled in. Press Save SDRs to use them.';
+}
+
+function _sdrDials(text) {                        // 7078 (kHz) or 7.078 (MHz)
+  return text.split(/[,;\s]+/).filter(Boolean).map(t => parseFloat(t)).map(v => Math.round(v >= 100 ? v * 1000 : v * 1e6));
+}
+
 async function saveSdr() {
-  const dials = document.getElementById('sdr-dials').value.split(/[,;\s]+/).filter(Boolean)
-    .map(t => parseFloat(t)).map(v => Math.round(v >= 100 ? v * 1000 : v * 1e6));     // 7078 (kHz) or 7.078 (MHz)
-  if (dials.some(d => !Number.isFinite(d))) { _sdrSettingsMsg('Frequencies: like 7.078, 7.107, 7.115'); return; }
+  const dials = _sdrDials(document.getElementById('sdr-dials').value);
+  const rows = [...document.querySelectorAll('#sdr-rows .sdr-row')].map(r => ({
+      on: r.querySelector('.sdr-on').checked, name: r.querySelector('.sdr-name').value,
+      address: r.querySelector('.sdr-addr').value, grid: r.querySelector('.sdr-grid').value,
+      dials: _sdrDials(r.querySelector('.sdr-own').value) }));
+  if ([dials, ...rows.map(r => r.dials)].flat().some(d => !Number.isFinite(d))) { _sdrSettingsMsg('Frequencies: like 7.078, 7.107, 7.115'); return; }
   const body = {
     enabled: document.getElementById('sdr-enabled').checked,
     dials,
     speeds: [...document.querySelectorAll('[data-sdrspeed]')].filter(b => b.checked).map(b => b.dataset.sdrspeed),
     ident: document.getElementById('sdr-ident').value,
     stop_after_h: Number(document.getElementById('sdr-hours').value),
-    sdrs: [...document.querySelectorAll('#sdr-rows .sdr-row')].map(r => ({
-      on: r.querySelector('.sdr-on').checked, name: r.querySelector('.sdr-name').value,
-      address: r.querySelector('.sdr-addr').value, grid: r.querySelector('.sdr-grid').value })),
+    sdrs: rows,
   };
   try {
     const r = await fetch(`${API}/api/sdr`, {

@@ -86,6 +86,7 @@ From the plan to bring all the networks into one picture (2026-12-23):
 
 - [x] 43. Meshtastic in, receive only (v0.9.36, mesh.py): one board on USB, positions and texts on the map and in Traffic > Mesh; own tables, nothing goes to the mesh, JS8 or ATAK. Tested against a simulated board only
 - [x] 44. Online SDRs in, receive only (v0.9.37, sdr.py, js8frames.py): KiwiSDRs through kiwirecorder, decoded by JS8Call 2.2.0's stand-alone js8 program, up to 4 SDRs on up to 4 frequencies; own table, map rings, Traffic > SDR with "your radio" beside it. Tested against a pretend KiwiSDR only (tests/fake_kiwi.py)
+- [x] 46. Online SDRs, after the first real ones answered (v0.9.38): frequencies per SDR, up to 6 SDRs, a suggested set with two receivers per coast, and the owner's limits named and respected
 - [ ] 45. Online SDRs, later: OpenWebRX and WebSDR receivers; a USB SDR at home, which also works without internet
 
 ## Still to do on the air

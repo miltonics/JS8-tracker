@@ -167,23 +167,54 @@ def test_heard_from_a_kiwi(temp_db, tmp_path, client, monkeypatch):
 
 
 @needs_tools
-@pytest.mark.parametrize("refuse,words", [("too_busy=4", "slots are taken"), ("badp=5", "one connection per person"),
-                                          ("down", "it is down")])
-def test_refusals_are_explained(temp_db, tmp_path, refuse, words):
-    kiwi = FakeKiwi([], refuse=refuse)
+@pytest.mark.parametrize("refuse,after,state,words", [
+    ("too_busy=4", 0, "waiting", "slots are taken"),
+    ("too_busy=0", 5, "waiting", "limits listening by programs"),
+    ("down", 0, "waiting", "it is down"),
+    ("", 1, "waiting", "hung up after"),
+    ("ip_limit=60,1.2.3.4", 1, "stopped", "allows 60 minutes per person a day"),
+    ("inactivity_timeout=30", 1, "stopped", "unattended listening to 30 minutes"),
+])
+def test_refusals_are_explained(temp_db, tmp_path, refuse, after, state, words):
+    kiwi = FakeKiwi([], refuse=refuse, refuse_after=after)
     link = sdr.SdrLink(tmp_path / "sdr_config.json")
     threading.Thread(target=link.run, daemon=True).start()
     link.set_config({"enabled": True, "dials": [7078000], "sdrs": [{"name": "x", "address": kiwi.address}]})
     try:
-        feed = until(lambda: next((f for f in link.feeds if f.state == "waiting"), None), 20)
-        assert words in feed.detail
+        feed = until(lambda: next((f for f in link.feeds if f.state in ("waiting", "stopped")), None), 20)
+        assert feed.state == state and words in feed.detail and "1.2.3.4" not in feed.detail
         n = kiwi.connections
-        time.sleep(2)
-        assert kiwi.connections == n             # waits before asking again
+        time.sleep(1)
+        assert kiwi.connections == n             # doesn't ask again at once
     finally:
         link.set_config({"enabled": False})
         until(lambda: not link.feeds)
         kiwi.close()
+
+
+@needs_tools
+def test_one_connection_each_and_frequencies_per_sdr(temp_db, tmp_path):
+    a, b = FakeKiwi([], one_each=True), FakeKiwi([], one_each=True)
+    link = sdr.SdrLink(tmp_path / "sdr_config.json")
+    threading.Thread(target=link.run, daemon=True).start()
+    try:
+        link.set_config({"enabled": True, "sdrs": [{"name": "a", "address": a.address}]})
+        until(lambda: sorted(f.state for f in link.feeds) == ["listening", "stopped"], 15)
+        assert "one connection per person" in next(f.detail for f in link.feeds if f.state == "stopped")
+        link.set_config({"sdrs": [{"name": "a", "address": a.address, "dials": [7078000]},
+                                  {"name": "b", "address": b.address, "dials": [7115000, 7107000]}]})
+        until(lambda: [(f.sdr["name"], f.dials, f.state) for f in link.feeds] == [
+            ("a", [7078000], "listening"), ("b", [7107000, 7115000], "listening")], 30)
+    finally:
+        link.set_config({"enabled": False})
+        until(lambda: not link.feeds, 10)
+        a.close()
+        b.close()
+
+
+def test_the_suggestions_are_valid():
+    for sdrs in (sdr.SUGGESTED, [{"name": n, "address": a, "grid": g} for n, a, g in sdr.KNOWN][:sdr.MAX_SDRS]):
+        assert len(sdr.validate_config({"sdrs": sdrs})["sdrs"]) == len(sdrs)
 
 
 @needs_tools
