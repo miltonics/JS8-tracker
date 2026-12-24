@@ -13,7 +13,7 @@ let _settings = {
   fontSize: 13,  // S=13 M=15 L=17 XL=19
   compact: false,
   headerCollapsed: false,
-  panelsVisible: { stations: true, map: true, events: true, traffic: true, nets: false, mine: false, prop: false, graph: false },
+  panelsVisible: { stations: true, map: true, events: true, traffic: true, sdr: false, nets: false, mine: false, prop: false, graph: false },
   connectionFadeMinutes: 1,
   connectionDirectOnly: false,
   mapGrid: 'auto',   // auto = show Maidenhead grid when map tiles are unavailable
@@ -41,7 +41,7 @@ function loadSettings() {
     delete pv.tactical;
     try { localStorage.removeItem('js8t_tac_tab'); } catch (e) {}
   }
-  ['traffic', 'nets', 'mine', 'prop'].forEach(g => { if (pv[g] === undefined) pv[g] = g === 'traffic'; });
+  ['traffic', 'sdr', 'nets', 'mine', 'prop'].forEach(g => { if (pv[g] === undefined) pv[g] = g === 'traffic'; });
   applySettings();
 }
 
@@ -230,7 +230,7 @@ async function sendCotTest() {
 function toggleSettings() {
   const p = document.getElementById('settings-panel');
   p.classList.toggle('visible');
-  if (p.classList.contains('visible')) { loadStationFields(); loadCot(); loadMeshSettings(); loadSdrSettings(); }
+  if (p.classList.contains('visible')) { loadStationFields(); loadCot(); loadMeshSettings(); }
   // sit just under the header, however tall it is
   const top = document.getElementById('header').getBoundingClientRect().bottom + 6;
   p.style.top = top + 'px';
@@ -256,12 +256,12 @@ function _applyPanelVisible(panel, visible, noSave) {
   el.classList.toggle('hidden', !visible);
   if (btn) btn.classList.toggle('active', visible);
 
-  // Layout. Stations, events and the four Tactical panels (traffic, nets, my station,
+  // Layout. Stations, events and the five Tactical panels (traffic, SDR, nets, my station,
   // propagation) are side panels of their own width; the map and graph take what is left.
   // With no map or graph open, the side panels share the width instead.
   const pv = _settings.panelsVisible;
   const s = pv.stations, m = pv.map, e = pv.events, g = pv.graph;
-  const tacs = ['traffic', 'nets', 'mine', 'prop'];
+  const tacs = ['traffic', 'sdr', 'nets', 'mine', 'prop'];
   const t = tacs.some(k => pv[k]);
   const dl = document.getElementById('drag-left');
   const dr = document.getElementById('drag-right');
@@ -306,7 +306,7 @@ function togglePanel(panel) {
   _settings.panelsVisible[panel] = !_settings.panelsVisible[panel];
   _applyPanelVisible(panel, _settings.panelsVisible[panel]);
   saveSettings();
-  if (_settings.panelsVisible[panel] && ['traffic', 'nets', 'mine', 'prop'].includes(panel)
+  if (_settings.panelsVisible[panel] && ['traffic', 'sdr', 'nets', 'mine', 'prop'].includes(panel)
       && typeof fetchTactical === 'function') fetchTactical(true);     // load what it shows now
 }
 
@@ -596,7 +596,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.37";
+const UI_VERSION = "0.9.38";
 let _replayNow = null;
 
 function _nowMs() {

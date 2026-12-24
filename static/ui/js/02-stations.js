@@ -964,7 +964,7 @@ setInterval(tickPendingTimers, 1000);
 function initDragHandles() {
   setupDragHandle('drag-left',     'panel-stations', 'left',  120, 600);
   setupDragHandle('drag-right',    'panel-events',   'right', 120, 600);
-  ['traffic', 'nets', 'mine', 'prop'].forEach(g => setupDragHandle('drag-' + g, 'panel-' + g, 'right', 220, 900));
+  ['traffic', 'sdr', 'nets', 'mine', 'prop'].forEach(g => setupDragHandle('drag-' + g, 'panel-' + g, 'right', 220, 900));
   setupDragHandle('drag-graph',    'panel-graph',    'right', 160, 1400);
 }
 

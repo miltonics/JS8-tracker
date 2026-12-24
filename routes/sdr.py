@@ -19,6 +19,7 @@ class SdrIn(BaseModel):
     name: str = ""
     address: str = ""
     grid: str = ""
+    dials: list[int] = []
     on: bool = True
 
 

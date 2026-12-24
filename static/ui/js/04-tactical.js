@@ -1,10 +1,10 @@
 // 04-tactical.js: Tactical console tabs and panel buttons, held traffic, transmit composer, SNR row.
 // Classic script: shares globals with the other files, loaded in number order.
 
-// ── TACTICAL PANELS (TRAFFIC, NETS, MY STATION, PROPAGATION) ───────
-// Four panels, each opened from its own button in the Panels row; any of them can be
+// ── TACTICAL PANELS (TRAFFIC, SDR, NETS, MY STATION, PROPAGATION) ───────
+// Five panels, each opened from its own button in the Panels row; any of them can be
 // open at once. Each remembers its tab across reloads; ?tab=coverage opens that one.
-const TAC_GROUPS = ['traffic', 'nets', 'mine', 'prop'];
+const TAC_GROUPS = ['traffic', 'sdr', 'nets', 'mine', 'prop'];
 let _tacGroupLast = {};
 try { _tacGroupLast = JSON.parse(localStorage.getItem('js8t_tac_group_last') || '{}') || {}; } catch (e) {}
 // Before v0.9.28 there was one console with one remembered tab: keep that tab in its panel

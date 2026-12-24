@@ -35,8 +35,10 @@ def tx(dial: int, offset: float, frames: list, mode: str = "A", snr: float = 0, 
 
 
 class FakeKiwi:
-    def __init__(self, band: list, port: int = 0, refuse: str = "", delay: float = 0.4, seed: int = 0):
+    def __init__(self, band: list, port: int = 0, refuse: str = "", refuse_after: float = 0,
+                 one_each: bool = False, delay: float = 0.4, seed: int = 0):
         self.band, self.refuse, self.delay, self.seed = band, refuse, delay, seed
+        self.refuse_after, self.one_each = refuse_after, one_each
         self.commands: list[str] = []
         self.connections = self.open = 0
         self.stopping = threading.Event()
@@ -98,8 +100,9 @@ class FakeKiwi:
                 state["gone"] = True
                 tuned.set()
             threading.Thread(target=read, daemon=True).start()
-            if self.refuse:
-                self._send(c, b"MSG " + self.refuse.encode())
+            refuse = "badp=5" if self.one_each and self.open > 1 else "" if self.refuse_after else self.refuse
+            if refuse:
+                self._send(c, b"MSG " + refuse.encode())
                 time.sleep(1)
                 return
             self._send(c, b"MSG version_maj=1 version_min=700 bandwidth=30000000 freq_offset=0.000")
@@ -152,6 +155,11 @@ class FakeKiwi:
             self._send(c, b"SND" + struct.pack("<BI", 0x08, n // BLOCK) + struct.pack(">H", 300)
                        + bytes(10) + s.tobytes())
             n += BLOCK
+            if self.refuse_after and n > self.refuse_after * RATE:
+                if self.refuse:
+                    self._send(c, b"MSG " + self.refuse.encode())
+                c.sendall(b"\x88\x02\x03\xe8")      # a clean close
+                return
 
 
 def demo_band() -> list:
