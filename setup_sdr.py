@@ -114,7 +114,7 @@ def main() -> None:
     problem = sdr.missing_tools()
     if problem:
         sys.exit(f"ERROR: {problem}")
-    print("SDR tools ready. Restart the tracker, then switch it on in Settings > Online SDRs.")
+    print("SDR tools ready. Restart the tracker, then open the SDR panel to switch it on.")
 
 
 if __name__ == "__main__":

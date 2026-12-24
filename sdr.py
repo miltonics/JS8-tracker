@@ -78,7 +78,7 @@ SUGGESTED = [
     {"name": "West 2 KFS", "address": "69.27.184.58:8073", "grid": "CM87tj", "dials": [7107000, 7115000], "on": True},
 ]
 DEFAULT_CONFIG["sdrs"] = [{**s, "on": i == 0} for i, s in enumerate(SUGGESTED)]
-# More to choose from in Settings, from https://rx-tx.info/map-sdr-points
+# More to choose from in the SDR panel, from https://rx-tx.info/map-sdr-points
 KNOWN = [
     ("N2YO Virginia", "kiwisdr.n2yo.net:8073", "FM18gv"), ("W7PUA Oregon", "w7pua-2.ddns.net:8073", "CN84jq"),
     ("KFS SE California", "69.27.184.58:8076", ""), ("KB6C California", "kb6c.proxy.kiwisdr.com:8073", ""),
