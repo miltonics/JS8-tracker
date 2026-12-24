@@ -1726,3 +1726,23 @@ table.prop-table td.now { background: var(--bg2); }
 .mesh-node.placed:hover { background: var(--bg3); }
 .mesh-popup-text { margin-top: 6px; max-width: 260px; white-space: normal; word-break: break-word; }
 .mesh-hr { border: 0; border-top: 1px solid var(--border2); margin: 8px 0; }
+
+/* ── Online SDRs in (13-sdr.js) ── */
+.map-sdr-btn.active { color: #b9a2ff; background: rgba(185,162,255,0.16); }
+.sdr-call { color: #b9a2ff; font-size: var(--fs-sm); font-weight: 600; }
+.sdr-feed { padding: 3px 8px; font-size: var(--fs-sm); color: var(--text-mute); }
+.sdr-tbl { border-collapse: collapse; font-size: var(--fs-sm); margin: 4px 0; }
+.sdr-tbl td, .sdr-tbl th { padding: 2px 8px; text-align: left; white-space: nowrap; }
+.sdr-tbl th { color: var(--text-mute); font-weight: 400; }
+.sdr-wide { width: 100%; }
+.sdr-wide td, .sdr-wide th { padding: 2px 5px; }
+.sdr-wide th { white-space: normal; }
+.sdr-wide tr { border-bottom: 1px solid var(--border); }
+.sdr-wide tr.placed { cursor: pointer; }
+.sdr-wide tr.placed:hover { background: var(--bg3); }
+.sdr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 0; }
+.sdr-row .sdr-name { flex: 1; min-width: 0; }
+.sdr-row .sdr-grid { width: 64px; }
+.sdr-row .sdr-addr { width: 100%; margin-left: 20px; }
+.sdr-speeds { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: var(--fs-sm); }
+.sdr-speeds label { display: flex; align-items: center; gap: 3px; cursor: pointer; }

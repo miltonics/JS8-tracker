@@ -4,6 +4,7 @@
 #   ./install.sh                 set up (or update) everything in this folder
 #   ./install.sh --fcc           also build the offline US callsign database
 #   ./install.sh --canada        also build the offline Canadian callsign database
+#   ./install.sh --sdr           also get the tools for listening to online SDRs (KiwiSDR)
 #   ./install.sh --service       also start JS8-tracker automatically at login (systemd)
 #   ./install.sh --dev           also install the test tools (pytest)
 #   ./install.sh --call KE8SWO --grid EN82   set your station without being asked
@@ -17,15 +18,16 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 HERE="$(pwd)"
 
-WANT_FCC=0 WANT_CANADA=0 WANT_SERVICE=0 WANT_DEV=0
+WANT_FCC=0 WANT_CANADA=0 WANT_SERVICE=0 WANT_DEV=0 WANT_SDR=0
 CALL="" GRID=""
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --fcc) WANT_FCC=1 ;;
     --canada) WANT_CANADA=1 ;;
+    --sdr) WANT_SDR=1 ;;
     --service) WANT_SERVICE=1 ;;
     --dev) WANT_DEV=1 ;;
     --call) CALL="${2:-}"; shift ;;
@@ -116,7 +118,13 @@ if [ "$WANT_CANADA" = 1 ]; then
   venv/bin/python setup_canada_db.py
 fi
 
-# ── 5. Optional start at login ────────────────────────────
+# ── 5. Optional tools for online SDRs ─────────────────────
+if [ "$WANT_SDR" = 1 ]; then
+  say "Getting the online SDR tools (about 11 MB download)"
+  venv/bin/python setup_sdr.py
+fi
+
+# ── 6. Optional start at login ────────────────────────────
 if [ "$WANT_SERVICE" = 1 ]; then
   say "Installing the systemd user service"
   mkdir -p "$HOME/.config/systemd/user"
