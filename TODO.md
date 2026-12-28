@@ -88,6 +88,7 @@ From the plan to bring all the networks into one picture (2026-12-23):
 - [x] 44. Online SDRs in, receive only (v0.9.37, sdr.py, js8frames.py): KiwiSDRs through kiwirecorder, decoded by JS8Call 2.2.0's stand-alone js8 program, up to 4 SDRs on up to 4 frequencies; own table, map rings, Traffic > SDR with "your radio" beside it. Tested against a pretend KiwiSDR only (tests/fake_kiwi.py)
 - [x] 46. Online SDRs, after the first real ones answered (v0.9.38): frequencies per SDR, up to 6 SDRs, a suggested set with two receivers per coast, the owner's limits named and respected, an SDR panel of its own, and a line on the map to each SDR that heard you
 - [ ] 45. Online SDRs, later: OpenWebRX and WebSDR receivers; a USB SDR at home, which also works without internet
+- [x] 47. Nothing tied to one person (v0.9.39): the default callsign is N0CALL, or the one from et-user (/etc/hamradio/state) until one is saved in Settings; the forms folder is found in whichever JS8Spotter version is under ~/radio
 
 ## Still to do on the air
 

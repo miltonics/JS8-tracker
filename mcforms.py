@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-FORMS_DIR = Path(os.environ.get("JS8T_FORMS_DIR", str(Path.home() / "radio/js8spotter-117/forms")))
+RADIO_DIR = Path.home() / "radio"
 DIRECTED_PATH = Path(os.environ.get("JS8T_DIRECTED_TXT", str(Path.home() / ".local/share/JS8Call/DIRECTED.TXT")))
 REPEAT_GAP = timedelta(minutes=2)       # the same form heard again after this counts as a resend
 
@@ -36,6 +36,19 @@ _STATUS_RE = re.compile(r"\b(Green|Yellow|Red)\s*$", re.I)
 
 
 # ---- form definitions -------------------------------------------------------
+
+def forms_dir() -> Path:
+    """The forms folder: $JS8T_FORMS_DIR, or the one in the newest JS8Spotter under ~/radio."""
+    if os.environ.get("JS8T_FORMS_DIR"):
+        return Path(os.environ["JS8T_FORMS_DIR"])
+    found = []
+    for depth in ("*", "*/*", "*/*/*"):
+        for d in RADIO_DIR.glob(f"{depth}/forms"):
+            mtimes = [f.stat().st_mtime for f in d.glob("MCF*.txt")]
+            if mtimes:
+                found.append((max(mtimes), str(d)))
+    return Path(max(found)[1]) if found else RADIO_DIR / "js8spotter" / "forms"
+
 
 _cache: dict = {"key": None, "forms": {}}
 _cache_lock = threading.Lock()
@@ -68,7 +81,7 @@ def parse_form(text: str) -> Optional[dict]:
 
 def load_forms(folder: Path = None) -> dict:
     """All forms in the folder by id, re-read only when a file changes."""
-    folder = Path(folder or FORMS_DIR)
+    folder = Path(folder or forms_dir())
     try:
         files = sorted(folder.glob("MCF*.txt"))
         key = (str(folder), tuple((f.name, f.stat().st_mtime_ns) for f in files))

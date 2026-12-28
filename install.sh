@@ -7,7 +7,7 @@
 #   ./install.sh --sdr           also get the tools for listening to online SDRs (KiwiSDR)
 #   ./install.sh --service       also start JS8-tracker automatically at login (systemd)
 #   ./install.sh --dev           also install the test tools (pytest)
-#   ./install.sh --call KE8SWO --grid EN82   set your station without being asked
+#   ./install.sh --call W1AW --grid FN31     set your station without being asked
 #
 # Safe to run again: it keeps your database and settings and only brings the
 # Python packages up to date. It never touches JS8Call or anything outside
@@ -84,7 +84,7 @@ if [ ! -f station_config.json ]; then
     say "Your station"
     read -r -p "Your callsign (Enter to skip and set it later in Settings): " CALL
     if [ -n "$CALL" ]; then
-      read -r -p "Your grid, e.g. EN82 (Enter to look it up automatically): " GRID
+      read -r -p "Your grid, e.g. FN31 (Enter to look it up automatically): " GRID
     fi
   fi
   if [ -n "$CALL" ]; then
@@ -128,7 +128,7 @@ fi
 if [ "$WANT_SERVICE" = 1 ]; then
   say "Installing the systemd user service"
   mkdir -p "$HOME/.config/systemd/user"
-  sed -e "s#/home/milton/radio/js8-tracker#$HERE#g" setup/js8tracker.service \
+  sed -e "s#%h/radio/js8-tracker#$HERE#g" setup/js8tracker.service \
     > "$HOME/.config/systemd/user/js8tracker.service"
   systemctl --user daemon-reload
   systemctl --user enable --now js8tracker

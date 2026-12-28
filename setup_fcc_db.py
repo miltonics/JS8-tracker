@@ -417,10 +417,10 @@ def check_db():
         progress(f"  Active:    {int(meta.get('active',0)):,}")
         progress(f"  Gridded:   {int(meta.get('gridded',0)):,}")
         row = con.execute(
-            "SELECT callsign,grid,op_class,name FROM callsigns WHERE callsign='KE8SWO'"
+            "SELECT callsign,grid,op_class,name FROM callsigns WHERE callsign='W1AW'"
         ).fetchone()
         if row:
-            progress(f"  Test KE8SWO: grid={row[1]} class={row[2]} name={row[3]}")
+            progress(f"  Test W1AW: grid={row[1]} class={row[2]} name={row[3]}")
     finally:
         con.close()
 

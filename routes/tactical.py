@@ -490,7 +490,7 @@ def api_forms(days: float = Query(default=30, gt=0, le=3650), form: Optional[str
     finally:
         con.close()
     return {"forms": rows, "by_form": [{"id": f, "n": n, "title": (forms.get(f) or {}).get("title")} for f, n in counts],
-            "folder": str(mcforms.FORMS_DIR), "folder_forms": len(forms)}
+            "folder": str(mcforms.forms_dir()), "folder_forms": len(forms)}
 
 
 @router.get("/api/statreps")

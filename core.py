@@ -48,7 +48,7 @@ HTTP_PORT = 5000
 FORWARD_UDP_ENABLED = False
 FORWARD_UDP_HOST = "127.0.0.1"
 FORWARD_UDP_PORT = 2240
-BUILD_TAG = "js8-tracker-0.9.38"
+BUILD_TAG = "js8-tracker-0.9.39"
 
 
 # JS8Call UDP JSON API (port 2239) — richer data, no fragmentation, includes grids
@@ -57,26 +57,41 @@ JS8CALL_API_PORT = 2239
 
 
 # ── USER CONFIG ───────────────────────────────────────────
-# Set your callsign here, or in the web UI (Settings). This is the only line
-# most users need to change.
-MYCALL = "KE8SWO"
-# Optional: your own grid, e.g. "EN82" or "EN82pi". Leave empty to look it up.
-MY_GRID_OVERRIDE = ""
+# Your callsign and grid come from the web UI (Settings) or install.sh. Until
+# they are set there, the ones given to et-user on an emcommtools laptop are
+# used. N0CALL means nobody has set a callsign yet.
+MYCALL = "N0CALL"
+MY_GRID_OVERRIDE = ""       # empty: look the grid up from the callsign
 
 # Callsign and grid entered in the web UI Settings panel are saved here and
-# win over the two lines above. Delete the file to go back to the defaults.
+# win over everything above. Delete the file to go back to the defaults.
 HERE = Path(__file__).parent
 STATION_CONFIG_PATH = HERE / "station_config.json"
+ET_STATE_PATH = Path("/etc/hamradio/state")     # emcommtools-mint, written by et-user
 CALLSIGN_RE = re.compile(r"^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](/[A-Z0-9]{1,4})?$")
 
 
+def read_et_state() -> dict:
+    """Callsign and grid from emcommtools' state file; nothing else in it is kept."""
+    keys = {"CALLSIGN": "callsign", "GRIDSQUARE": "grid"}
+    out = {}
+    try:
+        for line in ET_STATE_PATH.read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key in keys:
+                out[keys[key]] = value.strip().strip("\"'")
+    except (OSError, ValueError):
+        pass
+    return out
+
+
 def load_station_config() -> None:
-    """Apply station_config.json (if present) over the MYCALL / MY_GRID_OVERRIDE defaults."""
+    """Apply station_config.json, or else et-user's callsign and grid, over the defaults."""
     global MYCALL, MY_GRID_OVERRIDE
     try:
         data = json.loads(STATION_CONFIG_PATH.read_text())
     except (OSError, ValueError):
-        return
+        data = read_et_state()
     call = str(data.get("callsign", "")).strip().upper()
     if CALLSIGN_RE.match(call):
         MYCALL = call
