@@ -94,3 +94,18 @@ def test_sync_directed_incremental_and_resends(tmp_path):
     rows = mcforms.listing(con.cursor(), forms(tmp_path), days=3650, now=HEARD)
     assert len(rows) == 1 and rows[0]["heard"] == 2 and rows[0]["band"] == "40m" and rows[0]["snr"] == -3
     assert rows[0]["decoded"]["status"] == "green" and rows[0]["filled_at"].startswith("2026-11-09T18:08")
+
+
+def test_forms_folder_is_found_for_any_js8spotter_version(tmp_path, monkeypatch):
+    import os
+    monkeypatch.delenv("JS8T_FORMS_DIR", raising=False)
+    monkeypatch.setattr(mcforms, "RADIO_DIR", tmp_path)
+    assert mcforms.load_forms() == {}                  # no JS8Spotter yet
+    old = tmp_path / "js8spotter-117" / "forms"
+    new = tmp_path / "js8spotter-1.21.0" / "js8spotter" / "forms"
+    for age, d in ((2000, old), (1000, new)):
+        d.mkdir(parents=True)
+        (d / "MCF104.txt").write_text(FORM)
+        os.utime(d / "MCF104.txt", (1e9 - age, 1e9 - age))
+    assert mcforms.forms_dir() == new
+    assert "104" in mcforms.load_forms()
