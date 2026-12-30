@@ -91,6 +91,7 @@ From the plan to bring all the networks into one picture (2026-12-23):
 - [x] 47. Nothing tied to one person (v0.9.39): the default callsign is N0CALL, or the one from et-user (/etc/hamradio/state) until one is saved in Settings; the forms folder is found in whichever JS8Spotter version is under ~/radio
 - [x] 48. SDR hits stay on the map no longer than local ones (v0.9.40): dashed lines follow Line fade, a new Window applies at once, an open popup no longer holds old rings; the Window box shows the 6 h it starts with
 - [x] 49. Old or live? (v0.9.41): a red bar and a grey page when the tracker stops, by itself back to normal when it returns; SDR in the header says Live only while sound is being decoded
+- [x] 50. Transmit confirm on one click (v0.9.42): the TX tag in the panel bar switches it on and off, amber when off, in step with Settings
 
 ## Still to do on the air
 

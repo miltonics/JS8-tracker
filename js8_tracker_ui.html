@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.41">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.42">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -120,7 +120,7 @@
     <div class="ptoggle" id="pt-mine" onclick="togglePanel('mine')" title="Your station: send, your JS8Call mail, the watchlist, health">My station <span class="tac-badge hidden" data-groupbadge="mine"></span></div>
     <div class="ptoggle" id="pt-prop" onclick="togglePanel('prop')" title="Solar, bands and who hears whom">Propagation <span class="tac-badge hidden" data-groupbadge="prop"></span></div>
     <div class="ptoggle" id="pt-graph" onclick="togglePanel('graph')" title="Network graph">Graph</div>
-    <span class="tac-rx-tag" style="margin:0 4px;" title="Transmits, frequency changes and posts happen only after you confirm each one">TX: CONFIRM</span>
+    <button type="button" class="tac-rx-tag" id="tx-confirm-tag" onclick="setTxConfirm(!!_settings.skipTxConfirm)">TX: CONFIRM</button>
     <div class="ptoggle-sep"></div>
     <div class="ptoggle" id="pt-replay" onclick="openReplaySetup()" title="Replay historical traffic">Replay</div>
     <div class="ptoggle-sep"></div>
@@ -348,7 +348,7 @@
       <button class="tac-btn" id="txm-skip" onclick="skipTxSchedule()" style="display:none;" title="Do not send this time; move to the next slot">Skip</button>
       <button class="tac-btn" onclick="closeTxModal(true)" style="margin-left:auto;">Cancel</button>
     </div>
-    <div class="tac-meta" id="txm-noask-row" style="margin-top:6px;"><label title="Transmissions then go out as soon as JS8Call is checked, with no dialog (scheduled reports and net heartbeats too, when this page is open). If JS8Call's box is busy or something of ours is still waiting, the dialog still shows. Turn asking back on in Settings."><input type="checkbox" id="txm-noask"> Don't ask again before transmitting (turn back on in Settings)</label></div>
+    <div class="tac-meta" id="txm-noask-row" style="margin-top:6px;"><label title="Transmissions then go out as soon as JS8Call is checked, with no dialog (scheduled reports and net heartbeats too, when this page is open). If JS8Call's box is busy or something of ours is still waiting, the dialog still shows. Turn asking back on with the TX tag in the top bar, or in Settings."><input type="checkbox" id="txm-noask"> Don't ask again before transmitting (turn back on with the TX tag in the top bar)</label></div>
     <div class="tac-meta" id="txm-err" style="color:var(--red);margin-top:6px;"></div>
   </div>
 </div>
@@ -887,18 +887,18 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.41"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.41"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.41"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.41"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.41"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.41"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.41"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.41"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.41"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.41"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.41"></script>
-<script src="/static/ui/js/12-mesh.js?v=0.9.41"></script>
-<script src="/static/ui/js/13-sdr.js?v=0.9.41"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.42"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.42"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.42"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.42"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.42"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.42"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.42"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.42"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.42"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.42"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.42"></script>
+<script src="/static/ui/js/12-mesh.js?v=0.9.42"></script>
+<script src="/static/ui/js/13-sdr.js?v=0.9.42"></script>
 </body>
 </html>

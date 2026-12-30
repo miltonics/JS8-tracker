@@ -1371,6 +1371,10 @@ body.replay-mode #replay-mode-badge { display: inline-block; }
   border-radius: 2px;
   letter-spacing: 0.06em;
 }
+#tx-confirm-tag { margin: 0 4px; cursor: pointer; }
+#tx-confirm-tag:hover { border-color: var(--green); }
+#tx-confirm-tag.noask { color: var(--amber); border-color: var(--amber-dim); background: #2a1800; }
+#tx-confirm-tag.noask:hover { border-color: var(--amber); }
 .tac-tabs {
   display: flex;
   flex-wrap: wrap;            /* only the active group's tabs show; wrap if the panel is narrow */
