@@ -19,7 +19,7 @@ syncCloudControls();
 drawCloud();
 pollAll();
 fetchProp();
-setInterval(() => { if (!_replayNow) fetchStatus();      }, POLL_STATUS_MS);
+setInterval(fetchStatus, POLL_STATUS_MS);           // in replay too: it notices when the tracker stops
 setInterval(() => { if (!_replayNow) fetchStations();    }, POLL_STATIONS_MS);
 setInterval(() => { if (!_replayNow) fetchEvents();      }, POLL_EVENTS_MS);
 setInterval(() => { if (!_replayNow) fetchConnections(); }, POLL_CONNS_MS);

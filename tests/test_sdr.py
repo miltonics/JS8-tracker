@@ -155,6 +155,7 @@ def test_heard_from_a_kiwi(temp_db, tmp_path, client, monkeypatch):
         assert d["me"][0]["sdr"] == "Pretend"
         assert kiwi.connections == 2             # three frequencies, two listener slots
         assert {f["state"] for f in d["status"]["feeds"]} == {"listening"}
+        assert all(f["checked_ago_s"] < 30 for f in d["status"]["feeds"])   # what the page calls Live
         assert {"K4ABC", "N8DEF", "W7XYZ"} <= set(asked)
         assert any(c == "SET ident_user=js8-tracker" for c in kiwi.commands)
         con = sqlite3.connect(temp_db)           # none of it in the station's own tables

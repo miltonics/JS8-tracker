@@ -159,7 +159,7 @@ Other people's KiwiSDR receivers, heard over the internet and decoded on this co
 
 1. Once per computer, in the js8-tracker folder: `./install.sh --sdr` (about 11 MB; may ask for your password for system libraries). Then restart the tracker.
 2. Press **SDR** in the Panels row and open **Stations and frequencies**. Press **Suggested SDRs** or fill in your own, tick the ones to listen to, check the frequencies (7.078, 7.107 and 7.115 to begin with), press **Save SDRs**, and switch it on.
-3. The panel's **Heard** tab shows whether each stream is listening. The first decodes can take a minute or two.
+3. **SDR** in the header says **Live** while sound from an SDR is really being decoded, also when nobody transmits. The panel's **Heard** tab shows each stream. The first decodes can take a minute or two.
 
 To use another receiver, find a KiwiSDR on [this map](https://rx-tx.info/map-sdr-points) and copy its address from the browser. WebSDR and OpenWebRX receivers don't work here.
 

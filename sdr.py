@@ -385,12 +385,14 @@ class Feed(threading.Thread):
         self.state, self.detail = "connecting", None      # connecting, listening, waiting, stopped
         self.frames = 0
         self.last_frame_at: Optional[str] = None
+        self.checked = 0.0                   # when the decoder last went through sound from here, heard or not
         self.lag = 0.7
         self.dts: deque = deque(maxlen=20)
 
     def status(self) -> dict:
         return {"sdr": self.sdr["name"], "dials": self.dials, "state": self.state, "detail": self.detail,
-                "frames": self.frames, "last_frame_at": self.last_frame_at}
+                "frames": self.frames, "last_frame_at": self.last_frame_at,
+                "checked_ago_s": round(time.time() - self.checked) if self.checked else None}
 
     def end(self) -> None:
         self.stop.set()
@@ -585,6 +587,7 @@ class SdrLink:
             if feed.stop.is_set():
                 continue
             feed.detail = None
+            feed.checked = time.time()
             self.take(feed, dial, frames, slot + period)
 
     def take(self, feed: Feed, dial: int, frames: list, at: float) -> None:

@@ -146,13 +146,42 @@ function _sdrFeedText(f) {
   return `${where}: ${f.state !== 'connecting' ? f.detail : 'connecting…'}`;
 }
 
+// Is it working right now? Live means the decoder went through sound from an SDR in the
+// last minute and a half, whether or not anyone was transmitting (a Slow slot is 30 s).
+const SDR_LIVE_S = 90;
+function sdrLive() {
+  if (_trackerDown) return { state: 'err', text: 'Stopped', why: 'The tracker is not running, so nothing is being heard.' };
+  const st = _sdr.status;
+  if (!st.enabled) return { state: '', text: 'Off', why: st.detail || st.tools_missing || 'Not listening. Switch it on under Stations and frequencies.' };
+  const live = st.feeds.filter(f => f.checked_ago_s != null && f.checked_ago_s < SDR_LIVE_S);
+  if (live.length) {
+    const ago = Math.min(...live.map(f => f.checked_ago_s));
+    return { state: 'ok', text: 'Live', why: `${live.length} of ${st.feeds.length} streams being decoded, last check ${ago} s ago` };
+  }
+  if (!st.detail && (!st.feeds.length || st.feeds.some(f => f.state === 'connecting' || (f.state === 'listening' && !f.detail && f.checked_ago_s == null))))
+    return { state: 'warn', text: 'Starting', why: 'Connecting. This takes up to a minute.' };
+  return { state: 'err', text: 'Not hearing', why: st.detail || 'No SDR is sending sound now. The lines below say why.' };
+}
+
+function _sdrShowLive() {
+  const st = _sdr.status, live = sdrLive();
+  const dot = `<span class="hc-dot ${live.state}"></span>${live.text}`;
+  document.getElementById('s-sdr-block').classList.toggle('hidden', !!st.tools_missing && !st.enabled);
+  document.getElementById('s-sdr-block').title = `Online SDRs: ${live.why}. Click for details.`.replace('..', '.');
+  document.getElementById('s-sdr').innerHTML = dot;
+  document.getElementById('sdr-live').innerHTML = dot;
+}
+
 function _sdrSummary(st) {
+  if (_trackerDown) return 'The tracker is not running. What is below is old.';
   if (st.detail) return st.detail;
   if (!st.enabled) return st.tools_missing || 'Off. Switch it on under Stations and frequencies.';
   const up = st.feeds.filter(f => f.state === 'listening').length;
   const stops = st.stops_at ? `, stops at ${new Date(st.stops_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
   const slow = st.skipped ? ` · this computer can't keep up (${st.skipped} skipped): use fewer SDRs or speeds` : '';
-  return `${up} of ${st.feeds.length} streams listening${stops}${slow}`;
+  const live = sdrLive();
+  const check = live.state === 'ok' ? live.why : `${up} of ${st.feeds.length} streams listening`;
+  return `${check}${stops}${slow}`;
 }
 
 // The same transmission heard by several SDRs is one message, heard by several
@@ -172,6 +201,7 @@ function renderSdrTab() {
   if (!_sdr) return;
   const st = _sdr.status;
   document.getElementById('sdr-state').textContent = _sdrSummary(st);
+  _sdrShowLive();
   document.getElementById('sdr-feeds').innerHTML = st.feeds.map(f =>
     `<div class="sdr-feed" style="${f.state === 'waiting' || f.state === 'stopped' || f.detail ? 'color:var(--amber)' : ''}">${escHtml(_sdrFeedText(f))}</div>`).join('');
   document.getElementById('sdr-me').innerHTML = _sdr.me.length
@@ -204,7 +234,10 @@ async function fetchSdr() {
     const r = await fetch(`${API}/api/sdr?minutes=${activeWindowMin || 360}`);
     if (!r.ok) return;
     _sdr = await r.json();
-  } catch (e) { return; }
+  } catch (e) {
+    if (_sdr) renderSdrTab();                  // says that it stopped
+    return;
+  }
   drawSdr();
   renderSdrTab();
   _sdrFillForm();
