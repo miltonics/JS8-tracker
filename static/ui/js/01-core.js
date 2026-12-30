@@ -99,6 +99,7 @@ function setFadeSlider(val) {
   if (lbl) lbl.textContent = val === 0 ? 'off' : val + 'm';
   saveSettings();
   renderMap();
+  drawSdr();
 }
 
 function setGridMode(mode) {
@@ -596,7 +597,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.39";
+const UI_VERSION = "0.9.40";
 let _replayNow = null;
 
 function _nowMs() {
@@ -759,6 +760,7 @@ function applyWindow(mins) {
   fetchConnections();
   fetchGroups();
   fetchTactical();
+  fetchSdr();
 }
 
 function onWindowSelect(el) {

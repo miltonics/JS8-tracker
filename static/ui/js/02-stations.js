@@ -420,6 +420,13 @@ function refreshSpotPopup(spots) {
 }
 
 // ── MAP ───────────────────────────────────────────────────
+// How strongly a line is drawn: full for the Line fade time, gone after twice that
+function lineFade(ts) {
+  const ageMins = (_nowMs() - new Date(ts).getTime()) / 60000;
+  const fadeMins = _replayNow ? 30 : ((_settings && _settings.connectionFadeMinutes) || 1);
+  return Math.max(0, Math.min(1, 2 - ageMins / fadeMins));
+}
+
 function renderMap() {
   markerLayer.clearLayers();
   lineLayer.clearLayers();
@@ -484,10 +491,8 @@ function renderMap() {
     }
     if (!a || targets.length === 0) return;
 
-    const ageMins = (_nowMs() - new Date(c.last_seen_at).getTime()) / 60000;
-    const fadeMins = _replayNow ? 30 : ((_settings && _settings.connectionFadeMinutes) || 1);
-    if (ageMins > fadeMins * 2) return;
-    const fadeOpacity = ageMins < fadeMins ? 1.0 : 1.0 - ((ageMins - fadeMins) / fadeMins);
+    const fadeOpacity = lineFade(c.last_seen_at);
+    if (!fadeOpacity) return;
 
     const color   = c.hearing_layer === 'direct' ? '#00e57a' : (c.hearing_layer === 'reported' ? '#f0a020' : '#8060c0');
     const weight  = Math.max(1, Math.round(c.weight * 3));
