@@ -59,8 +59,7 @@ function applySettings() {
   if (fadeLbl) fadeLbl.textContent = (_settings.connectionFadeMinutes || 1) + 'm';
   const dirEl = document.getElementById('s-direct-only');
   if (dirEl) dirEl.checked = !!_settings.connectionDirectOnly;
-  const txcEl = document.getElementById('s-txconfirm');
-  if (txcEl) txcEl.checked = !_settings.skipTxConfirm;
+  _showTxConfirm();
   const gridEl = document.getElementById('s-grid');
   if (gridEl) gridEl.value = _settings.mapGrid || 'auto';
   if (typeof applyGridMode === 'function') applyGridMode(_settings.mapGrid);
@@ -110,9 +109,22 @@ function setGridMode(mode) {
 
 function setTxConfirm(ask) {
   _settings.skipTxConfirm = !ask;
-  const el = document.getElementById('s-txconfirm');
-  if (el) el.checked = ask;
+  _showTxConfirm();
   saveSettings();
+}
+
+// The tag in the panel bar (click to switch) and the box in Settings always say the same.
+function _showTxConfirm() {
+  const ask = !_settings.skipTxConfirm;
+  const box = document.getElementById('s-txconfirm');
+  if (box) box.checked = ask;
+  const tag = document.getElementById('tx-confirm-tag');
+  if (!tag) return;
+  tag.textContent = ask ? 'TX: CONFIRM' : 'TX: NO CONFIRM';
+  tag.classList.toggle('noask', !ask);
+  tag.title = ask
+    ? 'Every transmission shows the exact text and asks first. Click to transmit without asking.'
+    : 'Transmissions go out without asking, once JS8Call is checked. Click to be asked first again. Frequency changes, quiet mode and posts always ask.';
 }
 
 function setDirectOnly(checked) {
@@ -597,7 +609,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.41";
+const UI_VERSION = "0.9.42";
 let _replayNow = null;
 
 function _nowMs() {
