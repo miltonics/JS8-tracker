@@ -1730,6 +1730,13 @@ table.prop-table td.now { background: var(--bg2); }
 /* ── Online SDRs in (13-sdr.js) ── */
 .map-sdr-btn.active { color: #b9a2ff; background: rgba(185,162,255,0.16); }
 .sdr-call { color: #b9a2ff; font-size: var(--fs-sm); font-weight: 600; }
+/* The tracker has stopped: say so, and grey out what is old */
+#down-bar { flex-shrink: 0; padding: 8px 14px; background: #7a1f1f; color: #fff; font-family: var(--sans); font-size: var(--fs-lg); }
+#down-bar.hidden { display: none; }
+body.tracker-down #main { filter: grayscale(1) brightness(0.6); }
+#s-sdr-block.hidden { display: none; }
+#s-sdr, #s-health { white-space: nowrap; }
+#sdr-live { white-space: nowrap; font-weight: 600; font-size: var(--fs-sm); }
 .sdr-key { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 5px 8px; font-size: var(--fs-sm); color: var(--text-dim); }
 .sdr-key svg { vertical-align: -2px; }
 .sdr-help { padding: 6px 0; font-size: var(--fs-sm); color: var(--text-mute); line-height: 1.4; }

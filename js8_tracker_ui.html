@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.40">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.41">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -55,6 +55,10 @@
       <div class="stat-block" id="s-health-block" style="cursor:pointer;" onclick="openHealthTab()" title="Health: JS8Call, decodes, rig vs net plan, clock, logs, disk. Click for details.">
         <span class="stat-label">Health</span>
         <span class="stat-value" id="s-health"><span class="hc-dot"></span>…</span>
+      </div>
+      <div class="stat-block hidden" id="s-sdr-block" style="cursor:pointer;" onclick="switchTacTab('sdr')">
+        <span class="stat-label">SDR</span>
+        <span class="stat-value" id="s-sdr"></span>
       </div>
       <div class="stat-block" id="s-watch-block" style="cursor:pointer;" onclick="openWatchTab()" title="Watchlist: callsigns, groups and keywords. Click for the Watch tab.">
         <span class="stat-label">Watch</span>
@@ -123,6 +127,9 @@
     <div class="ptoggle" onclick="toggleSettings()" title="Settings" style="letter-spacing:0;">⚙</div>
   </div>
 </div>
+
+<!-- ── TRACKER STOPPED: this page is only showing what it last got ── -->
+<div id="down-bar" class="hidden"></div>
 
 <!-- ── REPLAY BAR ── -->
 <div id="replay-bar">
@@ -553,7 +560,7 @@
       <span class="tac-tabs-tools"><button class="tac-btn" onclick="fetchSdr()" title="Refresh">↻</button><span class="tac-close" onclick="togglePanel('sdr')" title="Close SDR">✕</span></span>
     </div>
     <div class="tac-view" id="tac-view-sdr">
-      <div class="tac-toolbar"><span class="tac-meta" id="sdr-state">…</span></div>
+      <div class="tac-toolbar"><span id="sdr-live"></span><span class="tac-meta" id="sdr-state">…</span></div>
       <div style="flex:1;overflow:auto;">
         <div id="sdr-feeds"></div>
         <div class="sdr-key">
@@ -880,18 +887,18 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.40"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.40"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.40"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.40"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.40"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.40"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.40"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.40"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.40"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.40"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.40"></script>
-<script src="/static/ui/js/12-mesh.js?v=0.9.40"></script>
-<script src="/static/ui/js/13-sdr.js?v=0.9.40"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.41"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.41"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.41"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.41"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.41"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.41"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.41"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.41"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.41"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.41"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.41"></script>
+<script src="/static/ui/js/12-mesh.js?v=0.9.41"></script>
+<script src="/static/ui/js/13-sdr.js?v=0.9.41"></script>
 </body>
 </html>

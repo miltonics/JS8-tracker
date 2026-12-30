@@ -597,7 +597,7 @@ function gridToLatLon(grid) {
 
 // ── HELPERS ───────────────────────────────────────────────
 // _replayNow is null in live mode, set to replay cursor time during replay
-const UI_VERSION = "0.9.40";
+const UI_VERSION = "0.9.41";
 let _replayNow = null;
 
 function _nowMs() {
@@ -778,11 +778,37 @@ function setEventFilter(el) {
 }
 
 // ── STATUS ────────────────────────────────────────────────
+// The page keeps what it last got when the tracker stops, so it has to say that it is old
+let _trackerDown = false;
+let _statusMisses = 0;
+let _lastStatusAt = Date.now();
+
+function trackerAnswered(yes) {
+  _statusMisses = yes ? 0 : _statusMisses + 1;
+  if (yes) _lastStatusAt = Date.now();
+  const down = _statusMisses >= 2;             // one miss can be a busy moment
+  if (down === _trackerDown) return;
+  _trackerDown = down;
+  document.body.classList.toggle('tracker-down', down);
+  const bar = document.getElementById('down-bar');
+  bar.classList.toggle('hidden', !down);
+  bar.textContent = `The tracker is not running. Everything below is old, from ${new Date(_lastStatusAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. `
+    + 'Start it again (Start Radio, or the way you usually start it). This page then catches up by itself.';
+  map.invalidateSize();
+  fetchHealth(true);
+  fetchSdr();
+  if (!down) pollAll();
+}
+
 async function fetchStatus() {
+  let d;
   try {
-    const r = await fetch(`${API}/api/status`);
-    if (!r.ok) return;
-    const d = await r.json();
+    const r = await fetch(`${API}/api/status`, { signal: AbortSignal.timeout(8000) });
+    d = r.ok ? await r.json() : null;
+  } catch (e) { trackerAnswered(false); return; }
+  trackerAnswered(true);
+  if (!d) return;
+  try {
     document.getElementById('s-decodes').textContent  = d.decode_packets;
     document.getElementById('s-high').textContent     = d.high_confidence;
     const lookupStr = d.hamqth_configured
