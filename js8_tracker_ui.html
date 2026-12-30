@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JS8-tracker</title>
-  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.39">
+  <link rel="stylesheet" href="/static/ui/app.css?v=0.9.40">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
@@ -73,10 +73,10 @@
     <!-- Window control -->
     <div style="display:flex;gap:6px;align-items:center;">
       <span style="font-size:var(--fs-xs);color:var(--text-mute);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;">Window</span>
-      <select id="window-select" onchange="onWindowSelect(this)"
+      <select id="window-select" autocomplete="off" onchange="onWindowSelect(this)"
         style="background:var(--bg3);color:var(--cyan);border:1px solid var(--border2);border-radius:2px;font-family:var(--mono);font-size:var(--fs-sm);padding:2px 4px;cursor:pointer;">
         <option value="60">1h</option>
-      <option value="360">6h</option>
+        <option value="360" selected>6h</option>
         <option value="720">12h</option>
         <option value="1440">24h</option>
         <option value="2880">48h</option>
@@ -880,18 +880,18 @@
 </div>
 
 <!-- The app, in load order. Bump ?v= with UI_VERSION so browsers fetch new copies. -->
-<script src="/static/ui/js/01-core.js?v=0.9.39"></script>
-<script src="/static/ui/js/02-stations.js?v=0.9.39"></script>
-<script src="/static/ui/js/03-replay-graph.js?v=0.9.39"></script>
-<script src="/static/ui/js/04-tactical.js?v=0.9.39"></script>
-<script src="/static/ui/js/05-ops.js?v=0.9.39"></script>
-<script src="/static/ui/js/06-coverage.js?v=0.9.39"></script>
-<script src="/static/ui/js/07-mail-nets.js?v=0.9.39"></script>
-<script src="/static/ui/js/08-propagation-team.js?v=0.9.39"></script>
-<script src="/static/ui/js/09-tactical-render.js?v=0.9.39"></script>
-<script src="/static/ui/js/10-main.js?v=0.9.39"></script>
-<script src="/static/ui/js/11-voacap.js?v=0.9.39"></script>
-<script src="/static/ui/js/12-mesh.js?v=0.9.39"></script>
-<script src="/static/ui/js/13-sdr.js?v=0.9.39"></script>
+<script src="/static/ui/js/01-core.js?v=0.9.40"></script>
+<script src="/static/ui/js/02-stations.js?v=0.9.40"></script>
+<script src="/static/ui/js/03-replay-graph.js?v=0.9.40"></script>
+<script src="/static/ui/js/04-tactical.js?v=0.9.40"></script>
+<script src="/static/ui/js/05-ops.js?v=0.9.40"></script>
+<script src="/static/ui/js/06-coverage.js?v=0.9.40"></script>
+<script src="/static/ui/js/07-mail-nets.js?v=0.9.40"></script>
+<script src="/static/ui/js/08-propagation-team.js?v=0.9.40"></script>
+<script src="/static/ui/js/09-tactical-render.js?v=0.9.40"></script>
+<script src="/static/ui/js/10-main.js?v=0.9.40"></script>
+<script src="/static/ui/js/11-voacap.js?v=0.9.40"></script>
+<script src="/static/ui/js/12-mesh.js?v=0.9.40"></script>
+<script src="/static/ui/js/13-sdr.js?v=0.9.40"></script>
 </body>
 </html>

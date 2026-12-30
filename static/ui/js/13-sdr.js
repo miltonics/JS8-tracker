@@ -2,7 +2,8 @@
 // Classic script: shares globals with the other files, loaded in number order.
 // A ring on the map means an online SDR heard the station. A dot inside the ring
 // means your own radio heard it too. A dashed line runs from your station to each
-// SDR that heard you.
+// SDR that heard you. Nothing here outlasts what your own radio hears: rings follow
+// the Window like station dots, dashed lines the Line fade like connection lines.
 
 const SDR_COLOR = '#b9a2ff';
 const SDR_SHOW_KEY = 'js8t_map_sdr';
@@ -65,8 +66,8 @@ function _sdrHeardMe() {
   const seen = new Set();
   return _sdr.me.filter(h => !seen.has(h.sdr) && seen.add(h.sdr)).map(h => {
     const r = _sdr.status.sdrs.find(x => x.name === h.sdr);
-    return { ...h, ll: r && r.grid ? gridToLatLon(r.grid) : null };
-  }).filter(h => h.ll);
+    return { ...h, ll: r && r.grid ? gridToLatLon(r.grid) : null, fade: lineFade(h.at) };
+  }).filter(h => h.ll && h.fade);
 }
 
 function drawSdr() {
@@ -91,31 +92,40 @@ function drawSdr() {
   const heardMe = show && home ? _sdrHeardMe() : [];
   const sig = JSON.stringify([labels, home, heardMe, [...spots.values()], receivers, [...spots.values()].map(p => ageClass(p.list[0].last_heard_at))]);
   if (sig === _sdrDrawn) return;
-  let open = false;
-  sdrLayer.eachLayer(l => { if (l.isPopupOpen && l.isPopupOpen()) open = true; });
-  if (open && (spots.size || heardMe.length)) return;              // being read: redraw on a later poll
+  let open = '';                               // the popup being read is opened again after the redraw
+  sdrLayer.eachLayer(l => { if (l.isPopupOpen && l.isPopupOpen()) open = l.sdrKey; });
+  const reopen = (marker, key) => {
+    marker.sdrKey = key;
+    if (key !== open) return;
+    const p = marker.getPopup();
+    p.options.autoPan = false;
+    marker.openPopup();
+    p.options.autoPan = true;
+  };
   _sdrDrawn = sig;
   sdrLayer.clearLayers();
   heardMe.forEach(h => {
     const tip = `${h.sdr} heard you: ${sdrMHz(h.dial_hz)} ${sdrSnr(h.snr)}, ${fmtAge(h.at)}`;
     L.polyline([home, h.ll], { color: SDR_COLOR, weight: 3, dashArray: '8 6',
-      opacity: { current: 0.95, recent: 0.7, stale: 0.4 }[ageClass(h.at)] })
+      opacity: 0.95 * h.fade })
       .bindTooltip(escHtml(tip), { sticky: true }).addTo(sdrLayer);
   });
   receivers.forEach(r => {
-    L.marker(gridToLatLon(r.grid), { zIndexOffset: 300, title: `Online SDR: ${r.name}`,
+    const marker = L.marker(gridToLatLon(r.grid), { zIndexOffset: 300, title: `Online SDR: ${r.name}`,
       icon: L.divIcon({ className: 'sdr-mark', iconSize: [20, 20], iconAnchor: [10, 10],
         html: `<svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 9 L5 18 H15 Z M4 2 a8 8 0 0 0 0 9 M16 2 a8 8 0 0 1 0 9" fill="none" stroke="${SDR_COLOR}" stroke-width="1.8"/><circle cx="10" cy="7" r="2.2" fill="${SDR_COLOR}"/></svg>` }) })
       .bindPopup(`<div class="popup-call" style="color:${SDR_COLOR}">${escHtml(r.name)}</div><div class="tac-meta">Online SDR, ${escHtml(r.address)}</div>`)
       .addTo(sdrLayer);
+    reopen(marker, `sdr ${r.address}`);
   });
-  spots.forEach(({ ll, list }) => {
+  spots.forEach(({ ll, list }, key) => {
     const s = list[0];                         // newest heard first, as the server sorts
-    const opacity = { current: 1, recent: 0.75, stale: 0.45 }[ageClass(s.last_heard_at)];
-    L.marker(ll, { zIndexOffset: 200, title: list.map(x => `${x.callsign}: heard by ${x.radio_at ? 'online SDRs and your radio' : 'online SDRs only'}`).join('\n'),
+    const opacity = { current: 1, recent: 0.75, stale: 0.4 }[ageClass(s.last_heard_at)];
+    const marker = L.marker(ll, { zIndexOffset: 200, title: list.map(x => `${x.callsign}: heard by ${x.radio_at ? 'online SDRs and your radio' : 'online SDRs only'}`).join('\n'),
       icon: L.divIcon({ className: 'sdr-mark', iconSize: [26, 26], iconAnchor: [13, 13],
         html: `<svg width="26" height="26" viewBox="0 0 26 26" style="opacity:${opacity}"><circle cx="13" cy="13" r="10.5" fill="rgba(185,162,255,0.10)" stroke="${SDR_COLOR}" stroke-width="2"/></svg>` }) })
       .bindPopup(list.map(_sdrPopup).join('<hr class="mesh-hr">'), { maxHeight: 280 }).addTo(sdrLayer);
+    reopen(marker, key);
     if (labels) {
       const names = s.callsign + (list.length > 1 ? ` +${list.length - 1}` : '');
       if (list.every(x => x.radio_at)) return;   // the station layer already names it
